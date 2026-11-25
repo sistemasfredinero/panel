@@ -266,6 +266,10 @@
     .activity-history-entry-detail { margin-top: 6px; padding-top: 6px; border-top: 1px solid #DCE7F8; color: #475569; font-size: 12px; line-height: 1.4; }
     .activity-history-entry.liz-comment { border-left-color: #D97706; background: #FFF8D9; border: 1px solid #FCD34D; border-left-width: 4px; }
     .activity-history-entry.liz-comment .activity-history-entry-title { color: #92400E; }
+    .activity-firebase-path { margin: 9px 0; padding: 9px 11px; border: 1px solid #CBD5E1; border-radius: 8px; background: #F8FAFC; color: #475569; font-size: 11px; max-width: 100%; box-sizing: border-box; }
+    .activity-firebase-path code { display: block; margin: 4px 0; white-space: normal; overflow-wrap: anywhere; word-break: break-word; user-select: text; line-height: 1.5; color: #0F172A; }
+    .activity-firebase-path button { margin-top: 3px; padding: 5px 9px; border: 1px solid #CBD5E1; border-radius: 6px; background: #fff; color: #075E67; font-size: 11px; cursor: pointer; }
+    .activity-firebase-path button:focus-visible { outline: 2px solid #0F766E; outline-offset: 2px; }
     .activity-history-entry.liz-comment .activity-history-entry-comment { color: #78350F; font-weight: 700; }
     .modal-box {
       background: #fff; border-radius: 16px; padding: 24px;
@@ -6182,7 +6186,7 @@
 
   function activityBoardTimeline(records, full = false) {
     const ordered = [...records].sort((a, b) => Number(activityCreatedTimestamp(a) || a.actualizado_en || 0) - Number(activityCreatedTimestamp(b) || b.actualizado_en || 0));
-    return `<ol class="activity-board-timeline">${ordered.map(record => `<li><strong>${activityText(activityBoardMovementLabel(record))}</strong><div class="activity-board-meta">${activityText(activityBoardDateLabel(record))}<br>${activityText(record.nombre_usuario || 'Responsable no disponible')}${record.rol ? ` · ${activityText(record.rol)}` : ''}</div>${full && (record.comentarios || record.observaciones) ? `<div style="font-size:12px;color:#475569;margin-top:6px;white-space:pre-wrap">${activityText(record.comentarios || record.observaciones)}</div>` : ''}${full && record.monto !== undefined ? `<div class="activity-board-meta">Monto: ${activityText(record.monto)}</div>` : ''}</li>`).join('')}</ol>`;
+    return `<ol class="activity-board-timeline">${ordered.map(record => `<li><strong>${activityText(activityBoardMovementLabel(record))}</strong><div class="activity-board-meta">${activityText(activityBoardDateLabel(record))}<br>${activityText(record.nombre_usuario || 'Responsable no disponible')}${record.rol ? ` · ${activityText(record.rol)}` : ''}</div>${full && (record.comentarios || record.observaciones) ? `<div style="font-size:12px;color:#475569;margin-top:6px;white-space:pre-wrap">${activityText(record.comentarios || record.observaciones)}</div>` : ''}${full && record.monto !== undefined ? `<div class="activity-board-meta">Monto: ${activityText(record.monto)}</div>` : ''}${full ? activityFirebasePathHtml(record) : ''}</li>`).join('')}</ol>`;
   }
 
   function renderActivityBoardCard(item) {
@@ -6312,7 +6316,7 @@
     const history = records.flatMap(record => Object.values(record.historial_expediente || {}).filter(entry => entry && typeof entry === 'object').map(entry => ({ entry, record }))).sort((a, b) => Number(a.entry.fecha || 0) - Number(b.entry.fecha || 0));
     const historyHtml = history.length ? `<h3 style="font-size:14px;margin:20px 0 8px">Anotaciones de los registros vinculados</h3><ol class="activity-board-timeline">${history.map(({ entry, record }) => `<li><strong>${activityText(entry.tipo || activityBoardMovementLabel(record))}</strong><div class="activity-board-meta">${entry.fecha ? activityText(new Date(Number(entry.fecha)).toLocaleString('es-MX')) : 'Fecha no disponible'} · ${activityText(entry.usuario_nombre || record.nombre_usuario || 'Responsable no disponible')}</div>${entry.comentario ? `<div style="font-size:12px;color:#475569;white-space:pre-wrap;margin-top:5px">${activityText(entry.comentario)}</div>` : ''}</li>`).join('')}</ol>` : '';
     document.getElementById('modalTitle').textContent = 'Bitácora de pago';
-    document.getElementById('modalInfo').innerHTML = `<div class="activity-detail"><h2 style="margin:0 0 8px;font-size:18px">${activityText(root.nombre_contacto || item.record.nombre_contacto || 'Pago')}</h2><div class="activity-board-meta">Creado por: ${activityText(owner.name || 'Autor original no disponible')} · ${activityText(owner.plaza || root.plaza || 'Sin plaza')}<br>${records.length} registro(s) vinculado(s), cargados bajo demanda. Cada movimiento conserva su responsable.</div>${activityBoardTimeline(records, true)}${historyHtml}${photoActions ? `<h3 style="font-size:14px;margin-top:18px">Evidencia disponible por movimiento</h3><div class="activity-board-actions">${photoActions}</div>` : ''}</div>`;
+    document.getElementById('modalInfo').innerHTML = `<div class="activity-detail"><h2 style="margin:0 0 8px;font-size:18px">${activityText(root.nombre_contacto || item.record.nombre_contacto || 'Pago')}</h2><div class="activity-board-meta">Creado por: ${activityText(owner.name || 'Autor original no disponible')} · ${activityText(owner.plaza || root.plaza || 'Sin plaza')}<br>${records.length} registro(s) vinculado(s), cargados bajo demanda. Cada movimiento conserva su responsable.</div>${activityFirebasePathHtml(root)}${activityBoardTimeline(records, true)}${historyHtml}${photoActions ? `<h3 style="font-size:14px;margin-top:18px">Evidencia disponible por movimiento</h3><div class="activity-board-actions">${photoActions}</div>` : ''}</div>`;
   }
 
   window.viewActivityBoardDetail = async function(key) {
@@ -6813,6 +6817,36 @@
     return value === undefined || value === null || value === '' ? '—' : String(value);
   }
 
+  function activityFirebasePath(record, historyKey) {
+    const path = activityRecordPath(record);
+    if (typeof path !== 'string' || !/^gestor_activities\/(?:[^/.#$\[\]\\\x00-\x1f\x7f]+\/)?[^/.#$\[\]\\\x00-\x1f\x7f]+$/.test(path)) return '';
+    if (historyKey === undefined) return path;
+    if (typeof historyKey !== 'string' || !historyKey || /[/.#$\[\]\\\x00-\x1f\x7f]/.test(historyKey)) return '';
+    return `${path}/historial_expediente/${historyKey}`;
+  }
+
+  function activityFirebasePathHtml(record, historyKey) {
+    const path = activityFirebasePath(record, historyKey);
+    if (!path) return '';
+    const escaped = activityText(path);
+    return `<div class="activity-firebase-path"><b>${historyKey === undefined ? 'Ruta Firebase de la actividad' : 'Ruta Firebase de este cambio'}</b><code>${escaped}</code><button type="button" data-activity-firebase-path="${escaped}" onclick="window.copyActivityFirebasePath(this)">Copiar ruta</button></div>`;
+  }
+
+  window.copyActivityFirebasePath = async function(button) {
+    const user = auth.currentUser;
+    if (!user) return;
+    const path = button?.dataset?.activityFirebasePath || '';
+    const pieces = path.split('/historial_expediente/');
+    if (pieces.length > 2 || activityFirebasePath({ _activity_path: pieces[0] }, pieces.length === 2 ? pieces[1] : undefined) !== path) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(path);
+      if (auth.currentUser === user) button.textContent = 'Ruta copiada';
+    } catch {
+      if (auth.currentUser === user) window.prompt('Copia esta ruta y búscala en Firebase Realtime Database:', path);
+    }
+  };
+
   function detailRowsHtml(rows) {
     return rows.filter(([, value]) => value !== undefined && value !== null && value !== '')
       .map(([label, value]) => `<div class="activity-detail-field"><b>${activityText(label)}:</b> ${activityText(detailValue(value))}</div>`).join('');
@@ -6853,12 +6887,12 @@
         ];
     const detail = detailRowsHtml(rows);
     const history = isProspeccion ? (() => {
-      const entries = Object.values(record.historial_expediente || {}).sort((a, b) => Number(b.fecha || 0) - Number(a.fecha || 0));
+      const entries = Object.entries(record.historial_expediente || {}).filter(([, entry]) => entry && typeof entry === 'object').sort(([, a], [, b]) => Number(b.fecha || 0) - Number(a.fecha || 0));
       if (!entries.length) return '<div class="activity-detail-history-title">Bitácora completa del expediente</div><div style="color:#64748B;font-size:13px;margin-top:8px">Sin movimientos en la bitácora.</div>';
-      const cards = entries.map((entry, index) => {
+      const cards = entries.map(([entryKey, entry], index) => {
         const isLizComment = entry?.tipo === 'COMENTARIO_LGALLEGOS';
         const detailRows = prospectHistoryDetails(entry, record, index === entries.length - 1).map(([label, value]) => `<div class="activity-history-entry-detail"><b>${activityText(label)}:</b> ${activityText(value)}</div>`).join('');
-        return `<article class="activity-history-entry${isLizComment ? ' liz-comment' : ''}"><div class="activity-history-entry-title">${isLizComment ? '💬 Comentario de Liz' : activityText(prospectHistoryDisplayLabel(entry, record))}</div><div class="activity-history-entry-meta">${activityText(new Date(Number(entry.fecha || 0)).toLocaleString('es-MX'))} · ${activityText(entry.usuario_nombre || 'Usuario')}</div>${entry.comentario ? `<div class="activity-history-entry-comment">${activityText(entry.comentario)}</div>` : ''}${detailRows}</article>`;
+        return `<article class="activity-history-entry${isLizComment ? ' liz-comment' : ''}"><div class="activity-history-entry-title">${isLizComment ? '💬 Comentario de Liz' : activityText(prospectHistoryDisplayLabel(entry, record))}</div><div class="activity-history-entry-meta">${activityText(new Date(Number(entry.fecha || 0)).toLocaleString('es-MX'))} · ${activityText(entry.usuario_nombre || 'Usuario')}</div>${entry.comentario ? `<div class="activity-history-entry-comment">${activityText(entry.comentario)}</div>` : ''}${detailRows}${activityFirebasePathHtml(record, entryKey)}</article>`;
       }).join('');
       return `<div class="activity-detail-history-title">Bitácora completa del expediente</div>${cards}`;
     })() : '';
@@ -6873,7 +6907,7 @@
     }
     document.getElementById('modalTitle').textContent = isGeneral ? 'Detalle completo de Actividad General' : isCobranza ? 'Detalle completo de Cobranza' : 'Expediente completo de Prospección';
     document.getElementById('modalImg').removeAttribute('src'); document.getElementById('modalImg').style.display = 'none';
-    document.getElementById('modalInfo').innerHTML = `<div class="activity-detail"><div class="activity-detail-summary"><strong>Responsable:</strong> ${activityText(record.nombre_usuario || '—')}<br><strong>Correo:</strong> ${activityText(record.correo_usuario || '—')}<br><strong>Rol y plaza:</strong> ${activityText(record.rol || '—')} · ${activityText(record.plaza || '—')}<br><strong>Registro:</strong> ${formatDate(activityCreatedTimestamp(record) || record.actualizado_en)}</div>${prospectHeading}${closureNotice}${detail}${primaryAttachments}${paymentChain}${history}</div>`;
+    document.getElementById('modalInfo').innerHTML = `<div class="activity-detail"><div class="activity-detail-summary"><strong>Responsable:</strong> ${activityText(record.nombre_usuario || '—')}<br><strong>Correo:</strong> ${activityText(record.correo_usuario || '—')}<br><strong>Rol y plaza:</strong> ${activityText(record.rol || '—')} · ${activityText(record.plaza || '—')}<br><strong>Registro:</strong> ${formatDate(activityCreatedTimestamp(record) || record.actualizado_en)}</div>${activityFirebasePathHtml(record)}${prospectHeading}${closureNotice}${detail}${primaryAttachments}${paymentChain}${history}</div>`;
     document.getElementById('photoModal').classList.add('active');
   }
 
