@@ -21,6 +21,7 @@ function decl(name) {
 }
 const NAMES = ['normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityAnalysisPreview', 'activityRecordPath', 'loadActivityTextPage', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles', 'consolidateActivityExportProspects', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'buildActivityDisplayItems', 'cancelActivityDirectLoad', 'resetActivityDirectCache', 'activityDirectReadPlazas', 'activityDirectProjectSummary', 'activityDirectUpdateStatus', 'activityGetDirectEntry', 'activityDirectScanRound', 'activityEnsureDirectRecords', 'activityDirectConsolidateRecords', 'activityRoutesSdkRead'];
 NAMES.push('estimateDataUsageBytes');
+NAMES.push('loadActivityRangeAnalysisData');
 const STATES = ['ACTIVITY_RESULTS_PAGE_SIZE', 'FIREBASE_PUSH_ID_CHARS', 'PANEL_PLAZAS', 'TAMPICO_MADERO_MANAGER_EMAIL', 'ACTIVITY_QUERY_TTL_MS', 'ACTIVITY_SUMMARY_FIELDS', 'ACTIVITY_DIRECT_COVERAGE_MESSAGE', 'ACTIVITY_DIRECT_FIELDS', '_activityDirectEntries', '_activityDirectGeneration', '_activityQueryEntries', '_activityMetadataCache', '_activityQueryGeneration', '_activityQueryContext', '_activityLightReads', '_activityLightWaiters', '_activitySearchRun', '_activityUserDirectory', '_activityPageSession', '_activityAnalysisData', '_activityAnalysisSignature', '_activityAnalysisLoading', '_activityDetailCache', '_activitiesData', '_activitiesFiltered', '_activitiesVisibleCount'];
 const DAY = '2026-10-01', BASE = new Date(`${DAY}T10:00:00`).getTime();
 function snapshot(value, key = '') {
@@ -28,7 +29,7 @@ function snapshot(value, key = '') {
     for (const [id, row] of Object.entries(value || {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) if (callback(snapshot(row, id)) === true) break;
   } };
 }
-function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', deny, delay = 0, beforeRead, realRender = false } = {}) {
+function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', deny, delay = 0, beforeRead, realRender = false, allowResponseReads = false } = {}) {
   const store = { gestor_activities: {}, activity_summaries: { plazas: {} } };
   const reads = [], restReads = [], usage = [], alerts = [], nodes = {}, events = {}, forbidden = [];
   let time = Date.now(), inFlight = 0, maxInFlight = 0, cancellations = 0, renders = 0;
@@ -84,10 +85,12 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
     query: (route, ...constraints) => ({ route, constraints }), orderByKey: () => ({ type: 'key' }), startAt: value => ({ type: 'start', value }), endAt: value => ({ type: 'end', value }), limitToLast: count => ({ type: 'last', count }),
     recordPanelDataUsage: (name, data) => usage.push({ name, data: plain(data) }), alert: message => alerts.push(message), resetActivityLocationCache() {}, renderActivityRoutesReport() {},
     updateActivityActionFilterLabel() {}, renderActivityActionFilterOptions() {},
-    get: refuse('get'), set: refuse('set'), update: refuse('update'), remove: refuse('remove'), setInterval: refuse('setInterval'), hydrateActivityDisplayMetadata: refuse('hydrateActivityDisplayMetadata'), activityGetLightEntry: refuse('activityGetLightEntry'), activityEnsureLightRecords: refuse('activityEnsureLightRecords'),
+    get: allowResponseReads ? async route => { assert.match(route, /^gestor_activities\/[A-Za-z0-9_-]{20}\/(se_atiende_a|visitado_a|persona_atendida|motivo|comentarios)$/); reads.push({ route }); return snapshot(route.split('/').reduce((value, key) => value?.[key], store)); } : refuse('get'),
+    set: refuse('set'), update: refuse('update'), remove: refuse('remove'), setInterval: refuse('setInterval'), hydrateActivityDisplayMetadata: refuse('hydrateActivityDisplayMetadata'), activityGetLightEntry: refuse('activityGetLightEntry'), activityEnsureLightRecords: refuse('activityEnsureLightRecords'),
   });
   const eventsCode = html.slice(html.indexOf("  document.addEventListener?.('input', event => {", html.indexOf('const ACTIVITY_DIRECT_COVERAGE_MESSAGE')), html.indexOf('  async function activityDirectReadPlazas'));
   vm.runInContext([...STATES.map(decl), ...NAMES.map(fn), `let _activityProfile = ${JSON.stringify({ rol: role, plaza })}; let _selectedActivityActionFilters = new Set();`, eventsCode,
+    `window.renderActivityPerformanceDashboard = () => {}; window.tidyActivityDataReading = () => {};`, action('initializeActivityGraphics'), action('loadActivityGraphics'),
     action('searchActivities'), action('loadMoreActivities'), action('closeActivities'), action('setActivityActionFilter'), action('clearActivityActionFilters'),
     `globalThis.api = { ${NAMES.join(',')}, data: () => _activitiesData, page: () => _activityPageSession, cache: () => _activityDirectEntries, analysis: () => _activityAnalysisData, setAnalysis: x => { _activityAnalysisData = x; _activityAnalysisSignature = activityQueryContextKey() + '|' + activityFilterSignature(currentActivityFilterCriteria()); }, actions: values => { _selectedActivityActionFilters = new Set(values); }, profile: () => _activityProfile };`,
   ].join('\n\n'), context, { filename: 'index.html[REAL-direct-range]' });
@@ -379,4 +382,60 @@ test('diagnóstico mide respuestas del índice aunque no coincidan; cache y cont
   await h.window.loadMoreActivities();
   assert.equal(indexReads(h), count);
   assert.equal(h.usage.filter(event => event.name === 'PANEL_ACTIVITY_SEARCH_PAGE').at(-1).data.estimatedBytes, 0);
+});
+
+// Gráficos: misma consulta de Buscar, nunca el recolector canónico histórico.
+test('gráficos: expandir/cerrar repetidamente, antes o después de Buscar, agrega cero lecturas', async () => {
+  const h = harness(); fixture(h, 140);
+  for (let i = 0; i < 5; i++) { h.window.initializeActivityGraphics({ open: true }); h.window.initializeActivityGraphics({ open: false }); }
+  assert.equal(h.reads.length + h.restReads.length, 0);
+  await h.window.loadActivityGraphics(); assert.equal(h.reads.length + h.restReads.length, 0);
+  assert.match(h.node('activityPerformanceContainer').innerHTML, /Pulsa Buscar/);
+  await h.window.searchActivities(); const before = h.reads.length + h.restReads.length;
+  h.window.initializeActivityGraphics({ open: true }); h.window.initializeActivityGraphics({ open: false });
+  assert.equal(h.reads.length + h.restReads.length, before);
+});
+test('gráficos explícitos completan 400 fichas del rango, no sólo las 50 visibles, sin leer otros períodos', async () => {
+  const h = harness(); fixture(h, 400); fixture(h, 1000, { at: BASE - 20 * 86400000 }); fixture(h, 1000, { at: BASE + 20 * 86400000 });
+  await h.window.searchActivities(); assert.equal(h.api.data().length, 50);
+  const result = await h.api.loadActivityRangeAnalysisData();
+  assert.equal(result.length, 400); assert.equal(canonicalReads(h), 0); assert.deepEqual(h.forbidden, []);
+  assert.ok(h.reads.every(r => r.route.startsWith('activity_summaries/plazas/')));
+  assert.equal(h.api.data().length, 50, 'El análisis no cambia la paginación visible');
+  assert.doesNotMatch(JSON.stringify(result), /historial_expediente|foto_base64|latitud|longitud/);
+});
+test('gráficos repiten/coalescen misma firma sin descargar otra vez ni reconstruir fichas', async () => {
+  const h = harness({ delay: 1 }); fixture(h, 177); await h.window.searchActivities();
+  const [a, b] = await Promise.all([h.api.loadActivityRangeAnalysisData(), h.api.loadActivityRangeAnalysisData()]);
+  assert.equal(a.length, 177); assert.equal(b.length, 177);
+  const before = h.reads.length + h.restReads.length; await h.api.loadActivityRangeAnalysisData();
+  assert.equal(h.reads.length + h.restReads.length, before);
+});
+test('cambiar filtros no lee; gráficos requieren Buscar nuevamente y no reusan firma vieja', async () => {
+  const h = harness(); fixture(h, 111); await h.window.searchActivities(); const before = h.reads.length;
+  h.node('activityUser').value = 'Otra persona'; h.emit('input', 'activityUser');
+  assert.equal(h.reads.length, before);
+  await assert.rejects(h.api.loadActivityRangeAnalysisData(), /Pulsa Buscar/); assert.equal(h.reads.length, before);
+});
+test('análisis de conteos jamás lee comentarios; respuestas General leen sólo hojas faltantes de esa categoría', async () => {
+  const h = harness({ allowResponseReads: true }); fixture(h, 2, { overrides: { comentarios: 'Resultado de prueba', se_atiende_a: 'Titular' } }); fixture(h, 2, { at: BASE + 100, overrides: { tipo: 'COBRANZA' } });
+  await h.window.searchActivities(); await h.api.loadActivityRangeAnalysisData(); assert.equal(canonicalReads(h), 0);
+  const responses = await h.api.loadActivityRangeAnalysisData('GENERAL');
+  assert.ok(responses.filter(r => r.tipo === 'GENERAL').every(r => r.comentarios === 'Resultado de prueba' && r.se_atiende_a === 'Titular'));
+  assert.equal(canonicalReads(h), 10);
+  const before = h.reads.length; await h.api.loadActivityRangeAnalysisData('GENERAL'); assert.equal(h.reads.length, before);
+});
+test('fallo al completar gráficos no cae al historial ni publica análisis parcial', async () => {
+  let denied = false;
+  const h = harness({ deny: route => denied && route.startsWith('activity_summaries/plazas/') }); fixture(h, 180);
+  await h.window.searchActivities(); denied = true;
+  await assert.rejects(h.api.loadActivityRangeAnalysisData(), /fallback histórico/);
+  assert.equal(h.api.analysis(), null); assert.equal(canonicalReads(h), 0); assert.deepEqual(h.forbidden, []);
+});
+test('cambio de cuenta durante gráficos cancela y no publica resultados anteriores', async () => {
+  let change = false;
+  const h = harness({ beforeRead: () => { if (change) h.auth.currentUser = { uid: 'otra', email: 'otra@example.test' }; } });
+  fixture(h, 180); await h.window.searchActivities(); change = true;
+  await assert.rejects(h.api.loadActivityRangeAnalysisData(), /sesión|consulta|filtros/);
+  assert.equal(h.api.analysis(), null);
 });

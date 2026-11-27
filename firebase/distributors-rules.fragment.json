@@ -1,0 +1,14 @@
+{
+  "Distribuidoras": {
+    ".read": false,
+    ".write": false,
+    "$plaza": {
+      ".read": "auth != null && auth.uid === '5dVKDIhQZlbzonMbSG9mX1pXHYg1' && auth.token.email === 'soporte@fredinero.com'",
+      ".validate": "$plaza === 'TAMPICO' || $plaza === 'MADERO' || $plaza === 'MANTE' || $plaza === 'POZA' || $plaza === 'TUXPAN' || $plaza === 'PAPANTLA' || $plaza === 'VALLES' || $plaza === 'XALAPA' || $plaza === 'SALTILLO' || $plaza === 'CHIHUAHUA' || $plaza === 'ADMINISTRATIVO'",
+      "$id": {
+        ".write": "auth != null && auth.uid === '5dVKDIhQZlbzonMbSG9mX1pXHYg1' && auth.token.email === 'soporte@fredinero.com' && !data.exists() && newData.isString()",
+        ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 250 && newData.val().matches(/.*[^ ].*/) && $id.toLowerCase() !== '__proto__' && $id.toLowerCase() !== 'constructor' && $id.toLowerCase() !== 'prototype'"
+      }
+    }
+  }
+}

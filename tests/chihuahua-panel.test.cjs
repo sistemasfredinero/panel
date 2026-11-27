@@ -29,8 +29,8 @@ function optionsFor(id) {
 function snapshot(value, key = '') {
   return { key, exists: () => value != null && Object.keys(value).length > 0, val: () => value == null ? null : plain(value), forEach: cb => Object.entries(value || {}).forEach(([id, row]) => cb(snapshot(row, id))) };
 }
-function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', store = {} } = {}) {
-  const reads = [], usage = [], alerts = [], forbidden = [], nodes = {};
+function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', store = {}, annual = false } = {}) {
+  const reads = [], shallowReads = [], usage = [], alerts = [], forbidden = [], nodes = {};
   const node = id => nodes[id] ||= { value: '', textContent: '', innerHTML: '', style: {}, options: [], classList: { add() {}, remove() {} }, addEventListener() {}, querySelectorAll() { return []; } };
   for (const id of ['filtroPlaza', 'activityPlaza', 'annualFeedbackPlaza', 'vpPlaza']) {
     const el = node(id); el.options = optionsFor(id);
@@ -43,7 +43,7 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
   const context = vm.createContext({
     window: {}, database: {}, auth: { currentUser: { uid: 'manager-synthetic', email } },
     document: { getElementById: node },
-    console, alert: text => alerts.push(text), btoa: text => Buffer.from(text).toString('base64'),
+    console, TextEncoder, alert: text => alerts.push(text), btoa: text => Buffer.from(text).toString('base64'),
     recordPanelDataUsage: (name, data) => usage.push({ name, data: plain(data) }),
     ref: (_, route) => { assert.ok(route, 'No lectura raíz'); return route; },
     query: (route, ...constraints) => ({ route, constraints }),
@@ -52,6 +52,17 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
     get: async request => {
       reads.push(plain(request));
       const route = typeof request === 'string' ? request : request.route;
+      if (annual) {
+        assert.notEqual(route, 'users', 'Anual nunca descarga /users completo');
+        assert.ok(route === 'notice_directory/by_uid'
+          || route === 'activity_summaries/plazas/CHIHUAHUA'
+          || /^gestor_activities\/[A-Za-z0-9_-]{20}\/plaza$/.test(route)
+          || /^users\/[^/]+\/(plaza|rol|nombre_completo|nombre|correo)$/.test(route), `Lectura anual no permitida: ${route}`);
+        if (route.startsWith('activity_summaries/')) {
+          assert.deepEqual(request.constraints.map(c => c.type), ['key', 'start', 'end', 'last']);
+          assert.equal(request.constraints[3].count, 51);
+        }
+      }
       let value = route.split('/').reduce((obj, key) => obj?.[key], store);
       if (request.constraints) {
         assert.ok(request.constraints.some(c => c.type === 'key' || c.type === 'child'));
@@ -64,6 +75,11 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
       }
       return snapshot(value);
     },
+    // Sólo el transporte shallow es sintético; caché/contexto/conteos son reales.
+    activityReadShallowKeys: async (route, active = () => {}) => {
+      active(); assert.equal(route, 'users'); shallowReads.push(route);
+      const uids = Object.keys(store.users || {}); active(); return uids;
+    },
     renderCharts: async () => {}, renderAlerts: () => {}, renderActivityRoutesReport: () => {},
     puntualidadChip: () => '', formatDate: timestamp => String(timestamp), privacyIsSupport: () => false,
     XLSX: { utils: { aoa_to_sheet: rows => ({ rows: plain(rows) }) } },
@@ -72,6 +88,11 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
   const names = ['normaliseActivityText', 'branchKey', 'activityText', 'activityCategory', 'activityCategoryLabel', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityRecordPath', 'loadFullActivityRecord', 'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'prospectSectionIsPlazaSelector', 'calendarAllowedPlazas', 'activityCanUseProspectCalendar', 'renderProspectPlazaControls', 'renderProspectCalendarPlazaControls', 'loadProspectCalendar', 'activityCalendarEvents', 'prospectWorkflowStage', 'annualFeedbackPreview', 'loadAnnualFeedbackActivities', 'annualFeedbackWorksheet', 'annualFeedbackRole', 'renderStats', 'renderCards', 'filterAndRender', 'validCoordinates', 'renderTripRoutesReport', 'distanceInMeters', 'formatRecordDateTime', 'escapeMapHtml', 'renderOutsideBranchReport', 'supportNoticeProfile', 'supportNoticeKey', 'supportNoticeLabel', 'managerProfilePlazas', 'buildSupportNoticeDirectory', 'buildActivitySummary', 'cleanActivitySummaryValue'];
   const constants = ['PANEL_PLAZAS', 'TAMPICO_MADERO_MANAGER_EMAIL', 'ANNUAL_FEEDBACK_PLAZAS', 'ANNUAL_FEEDBACK_ROLES', 'ACTIVITY_RESULTS_PAGE_SIZE', 'PROSPECT_SECTION_PAGE_SIZE', 'PROSPECT_SECTION_DEFINITIONS', 'FIREBASE_PUSH_ID_CHARS', 'PROSPECT_CALENDAR_COLORS', 'PROSPECT_WORKFLOW_COLORS', 'PROSPECT_WORKFLOW_LABELS', 'BRANCH_MAP_COLORS', 'BRANCH_CENTERS', 'OUTSIDE_BRANCH_RADIUS_METERS', 'SUPPORT_NOTICE_FIELDS', 'ACTIVITY_SUMMARY_FIELDS'];
   names.push('activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'buildActivityDisplayItems', 'activityQueryContextKey', 'activityFilterSignature', 'prospectColor', 'prospectWorkflowLabel', 'activityBoardAction', 'activityBoardDateLabel', 'activityBoardMovementLabel', 'activityBoardTimeline', 'renderActivityBoardCard', 'renderActivityBoard');
+  if (annual) {
+    constants.push('ACTIVITY_QUERY_TTL_MS');
+    names.push('activityEnsureQueryContext', 'invalidateActivityQueryCache', 'activityBoundedRead', 'activityCachedKeys',
+      'estimateDataUsageBytes', 'resetAnnualFeedbackState', 'loadAnnualFeedbackMembers');
+  }
   vm.runInContext([
     ...constants.map(constant), ...names.map(fn),
     'const _activityBoardItems = new Map(); let _activityBoardContext = "";',
@@ -81,6 +102,11 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
     'let _prospectCalendarMonth = new Date(2026, 10, 1), _prospectCalendarAppointments = [], _activityCalendarPromises = [];',
     'const _prospectSectionState = new Map(), _activityDetailCache = new Map();',
     'let usersMap = {}, allRecords = [], _activitiesData = [], _activitiesFiltered = [], _activitiesVisibleCount = 50, _activityPageSession = null, _activityResponseChartType = null;',
+    ...(annual ? [
+      constant('_annualFeedbackCountCache'), constant('_activityMetadataCache'), constant('_activityQueryEntries'), constant('_activityLightWaiters'),
+      'let _annualFeedbackRun = 0, _activityQueryGeneration = 0, _activityQueryContext = "", _activityLightReads = 0;',
+      'let _activityAnalysisData = null, _activityAnalysisSignature = "", _activityAnalysisLoading = null;',
+    ] : []),
     'function renderProspectCalendar() {} function renderProspectSection() {} function renderProspectSections() {} function setActivityModalVisibility() {}',
     ...['selectProspectCalendarPlaza', 'selectProspectSectionsPlaza', 'loadProspectSection', 'loadAnnualFeedback', 'openAnnualFeedbackModal', 'loadTodayProspectAppointments', 'renderActivities'].map(action),
     `globalThis.api = { ${names.join(', ')}, PANEL_PLAZAS, ANNUAL_FEEDBACK_PLAZAS, BRANCH_CENTERS, BRANCH_MAP_COLORS, PROSPECT_CALENDAR_COLORS,
@@ -90,7 +116,7 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
       section: key => _prospectSectionState.get(key), events: () => activityCalendarEvents(), annual: () => _annualFeedbackExport,
     };`,
   ].join('\n\n'), context);
-  return { api: context.api, window: context.window, nodes, node, reads, usage, alerts, forbidden };
+  return { api: context.api, window: context.window, nodes, node, reads, shallowReads, usage, alerts, forbidden };
 }
 function record(id, extra = {}) {
   return { id, user_uid: 'employee-synthetic', nombre_usuario: 'Empleado sintético', plaza: 'CHIHUAHUA', rol: 'GESTOR', tipo: 'GENERAL', gestion_realizada: 'LLAMADA', created_at: new Date(2026, 10, 6, 10).getTime(), ...extra };
@@ -234,14 +260,17 @@ test('gerencia Chihuahua se resuelve por perfil real y UID del nodo, no por corr
   assert.equal(ambiguous.projection, null); assert.match(ambiguous.conflicts.join(' '), /Gerencia ambigua en CHIHUAHUA/);
 });
 test('retroalimentación anual Chihuahua pagina por índice, conserva roles/perfiles vigentes y altas, y exporta columna', async () => {
-  const store = { activity_summaries: { plazas: { CHIHUAHUA: {} } }, users: { 'employee-synthetic': { uid: 'obsolete-profile-id', plaza: ' chihuahua ', rol: 'GESTOR', nombre_completo: 'Empleado sintético' }, other: { plaza: 'TAMPICO', rol: 'LIDER C' } } };
-  const h = harness({ store, role: 'GERENTE' }); const rows = activityFixture(h, 61); const ids = Object.keys(rows);
+  const store = { activity_summaries: { plazas: { CHIHUAHUA: {} } }, users: { 'employee-synthetic': { uid: 'obsolete-profile-id', plaza: ' chihuahua ', rol: 'GESTOR', nombre_completo: 'Empleado sintético' }, other: { plaza: 'TAMPICO', rol: 'LIDER C' } },
+    notice_directory: { by_uid: { 'employee-synthetic': { plaza: ' chihuahua ', role: 'GESTOR', name: 'Empleado sintético' }, other: { plaza: 'TAMPICO', role: 'LIDER C' } } } };
+  const h = harness({ store, role: 'GERENTE', annual: true }); const rows = activityFixture(h, 61); const ids = Object.keys(rows);
   rows[ids[0]] = record(ids[0], { tipo: 'PROSPECCION', se_agenda_cita: true, estado_expediente: 'ALTA' });
-  store.activity_summaries.plazas.CHIHUAHUA = rows; h.node('annualFeedbackPlaza').value = 'CHIHUAHUA';
+  store.activity_summaries.plazas.CHIHUAHUA = rows; store.gestor_activities = rows; h.node('annualFeedbackPlaza').value = 'CHIHUAHUA';
   await h.window.loadAnnualFeedback();
   const stats = plain(h.api.annual().stats); assert.equal(stats.length, 1); assert.equal(stats[0].uid, 'employee-synthetic');
   assert.equal(stats[0].general, 60); assert.equal(stats[0].citasAlta, 1); assert.equal(stats[0].role, 'GESTOR');
-  assert.ok(h.reads.every(r => r === 'users' || r.route === 'activity_summaries/plazas/CHIHUAHUA'));
+  assert.ok(h.reads.every(r => r === 'notice_directory/by_uid' || /^gestor_activities\/[A-Za-z0-9_-]{20}\/plaza$/.test(r) || r.route === 'activity_summaries/plazas/CHIHUAHUA'));
+  assert.ok(h.reads.every(r => r !== 'users'), 'Nunca get /users completo');
+  assert.deepEqual(h.shallowReads, ['users']);
   const report = h.api.annualFeedbackWorksheet('ACTIVIDADES'); assert.equal(report.worksheet.rows[2][1], 'CHIHUAHUA');
   assert.equal(report.worksheet.rows[4][0], 'Gestor'); assert.equal(report.worksheet.rows[4][1], 60);
   assert.deepEqual(h.forbidden, []);

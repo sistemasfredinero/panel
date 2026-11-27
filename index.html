@@ -535,6 +535,17 @@
     <button id="supportProfileAdminEntry" onclick="window.showSupportProfileAdmin()" style="display:none;margin-top:10px;width:100%;padding:14px 18px;border:1px solid #A7D8C0;border-radius:14px;background:#EFFAF4;color:#14532D;cursor:pointer;font-size:14px;font-weight:800;text-align:left">
       Alta de perfiles <span style="float:right">Soporte →</span>
     </button>
+    <details id="supportDistributorsEntry" style="display:none;margin-top:10px;padding:18px;border:1px solid #A7D8C0;border-radius:14px;background:#EFFAF4;color:#14532D">
+      <summary style="cursor:pointer;font-size:16px;font-weight:700">Catálogo de distribuidoras · Soporte</summary>
+      <p style="font-size:13px;line-height:1.6">Importa un archivo .xlsx con una hoja y las columnas <strong>PLAZA | ID | NOMBRE</strong>. Se guarda <code>Distribuidoras/PLAZA/ID = NOMBRE</code>. La revisión es local: abrir esta sección o revisar el archivo no consulta Firebase.</p>
+      <p style="font-size:12px;line-height:1.6">Máximo 10,000 filas y 10 MiB. Pon ID como Texto en Excel para conservar ceros iniciales. Poza Rica → POZA, Ciudad Madero → MADERO, Ciudad Valles → VALLES y El Mante → MANTE. Las demás plazas deben usar su clave operativa.</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button id="supportDistributorsLayout" type="button" class="btn-export" style="background:#0369A1">Descargar layout vacío</button><input id="supportDistributorsFile" type="file" accept=".xlsx" aria-label="Layout de distribuidoras XLSX" /><button id="supportDistributorsCheck" type="button" class="btn-export" style="background:#0F766E">Revisar layout</button></div>
+      <div id="supportDistributorsPreview" style="margin-top:14px"></div>
+      <label style="display:flex;gap:9px;align-items:flex-start;font-size:13px;line-height:1.5;margin:15px 0"><input id="supportDistributorsConfirmed" type="checkbox" /><span>Revisé las plazas, IDs y nombres. Se crearán únicamente los IDs que falten; los existentes no se sobrescriben. Un fallo puede detener un lote parcial, sin reintentos automáticos.</span></label>
+      <button id="supportDistributorsSave" type="button" class="btn-export" style="background:#15803D" disabled>Importar distribuidoras faltantes</button>
+      <p id="supportDistributorsStatus" role="status" aria-live="polite" style="font-size:13px;line-height:1.6"></p>
+      <p style="font-size:12px;color:#78350F">El acceso del panel exige la cuenta de Soporte. Las reglas de Firebase también deben proteger Distribuidoras; ocultar este formulario no sustituye esa protección. No se modifica Authentication ni la app móvil.</p>
+    </details>
     <details id="supportNoticeDirectoryEntry" style="display:none;margin-top:10px;padding:18px;border:1px solid #BAE6FD;border-radius:14px;background:#F0F9FF;color:#0C4A6E">
       <summary style="cursor:pointer;font-size:16px;font-weight:700">Mantenimiento de avisos · Soporte</summary>
       <div style="margin-top:14px">
@@ -794,8 +805,9 @@
   <details id="activityGraphicsSection" style="margin-bottom:18px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:14px;overflow:hidden" ontoggle="window.initializeActivityGraphics(this)">
     <summary style="cursor:pointer;padding:15px 17px;color:#5B21B6;font-weight:900;font-size:15px">📊 Gráficos y análisis del rango filtrado</summary>
     <div style="padding:0 17px 17px">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><button id="activityGraphicsLoadButton" type="button" class="btn-export" style="background:#6D28D9" onclick="window.loadActivityGraphics()">Cargar gráficos del rango completo</button><span style="font-size:12px;color:#5B21B6">Abrir este bloque no descarga datos. Primero pulsa Buscar; después solicita los gráficos si los necesitas.</span></div>
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 13px"><p style="margin:0;color:#5B21B6;font-size:13px;line-height:1.45">El análisis general se muestra aquí. Los reportes detallados se abren en una ventana para mantener la pantalla principal limpia.</p><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn-export" style="background:#6D28D9;padding:8px 10px;font-size:12px" onclick="window.openAnnualFeedbackModal()">📈 Retroalimentación anual</button><button class="btn-export" style="background:#7C3AED;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('GENERAL')">🥧 Respuestas General</button><button class="btn-export" style="background:#15803D;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('COBRANZA')">🥧 Respuestas Cobranza</button><button class="btn-export" style="background:#2563EB;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('PROSPECCION')">🥧 Respuestas Prospección</button></div></div>
-      <div id="activityPerformanceContainer" style="color:#166534;font-size:13px">Realiza una búsqueda y abre este bloque para cargar el análisis general.</div>
+      <div id="activityPerformanceContainer" style="color:#166534;font-size:13px">Sin análisis solicitado. Abrir o cerrar esta sección no hace lecturas de Firebase.</div>
     </div>
   </details>
 
@@ -833,7 +845,7 @@
 <div id="annualFeedbackModal" style="display:none;position:fixed;inset:0;z-index:1260;background:rgba(15,23,42,.55);overflow:auto;padding:28px">
   <div style="max-width:1320px;margin:0 auto;background:#F8FAFC;border:1px solid #DDD6FE;border-radius:18px;padding:20px;box-shadow:0 24px 60px rgba(15,23,42,.25)">
     <div style="display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap"><div><div style="font-size:20px;font-weight:900;color:#5B21B6">📈 Retroalimentación anual por sucursal</div><div style="font-size:12px;color:#6D28D9;margin-top:3px">Consulta independiente de actividades por tipo y seguimiento de citas.</div></div><button class="btn-export" style="background:#64748B" onclick="window.closeAnnualFeedbackModal()">✕ Cerrar</button></div>
-    <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:15px"><div><label style="display:block;font-size:11px;font-weight:800;color:#5B21B6;margin-bottom:4px">Año</label><input id="annualFeedbackYear" type="number" min="2020" max="2099" value="2026" style="width:90px" /></div><div><label style="display:block;font-size:11px;font-weight:800;color:#5B21B6;margin-bottom:4px">Sucursal</label><select id="annualFeedbackPlaza"><option value="">Todas las sucursales</option><option value="TAMPICO">Tampico</option><option value="MADERO">Madero</option><option value="MANTE">El Mante</option><option value="SALTILLO">Saltillo</option><option value="CHIHUAHUA">Chihuahua</option><option value="POZA">Poza Rica</option><option value="TUXPAN">Tuxpan</option><option value="PAPANTLA">Papantla</option><option value="VALLES">Ciudad Valles</option><option value="XALAPA">Xalapa</option></select></div><button class="btn-export" style="background:#6D28D9" onclick="window.loadAnnualFeedback()">📈 Cargar retroalimentación anual</button></div>
+    <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:15px"><div><label style="display:block;font-size:11px;font-weight:800;color:#5B21B6;margin-bottom:4px">Año</label><input id="annualFeedbackYear" oninput="window.invalidateAnnualFeedbackSelection()" type="number" min="2020" max="2099" value="2026" style="width:90px" /></div><div><label style="display:block;font-size:11px;font-weight:800;color:#5B21B6;margin-bottom:4px">Sucursal</label><select id="annualFeedbackPlaza" onchange="window.invalidateAnnualFeedbackSelection()"><option value="">Todas las sucursales</option><option value="TAMPICO">Tampico</option><option value="MADERO">Madero</option><option value="MANTE">El Mante</option><option value="SALTILLO">Saltillo</option><option value="CHIHUAHUA">Chihuahua</option><option value="POZA">Poza Rica</option><option value="TUXPAN">Tuxpan</option><option value="PAPANTLA">Papantla</option><option value="VALLES">Ciudad Valles</option><option value="XALAPA">Xalapa</option></select></div><button id="annualFeedbackLoadButton" type="button" class="btn-export" style="background:#6D28D9" onclick="window.loadAnnualFeedback()">📈 Cargar retroalimentación anual</button></div>
     <div id="annualFeedbackDownloads" style="display:none;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid #DDD6FE"><button class="btn-export" style="background:#0F766E;padding:8px 11px;font-size:12px" onclick="window.downloadAnnualFeedbackExcel('CITAS')">⬇ Descargar reporte anual de citas</button><button class="btn-export" style="background:#1D4ED8;padding:8px 11px;font-size:12px" onclick="window.downloadAnnualFeedbackExcel('ACTIVIDADES')">⬇ Descargar reporte anual de actividades</button></div>
     <div id="annualFeedbackContainer" style="margin-top:15px;color:#5B21B6;font-size:13px">Elige el año y presiona el botón para generar los reportes.</div>
   </div>
@@ -1159,6 +1171,8 @@
 
 <!-- Firebase SDK -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="./support-distributors.js?v=20261127"></script>
+<script src="./support-distributors-ui.js?v=20261127"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
   import JSZip from "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
@@ -1355,6 +1369,8 @@
     if (supportProfileEntry) supportProfileEntry.style.display = privacyIsSupport() ? '' : 'none';
     const directoryEntry = document.getElementById('supportNoticeDirectoryEntry');
     if (directoryEntry) directoryEntry.style.display = supportWorkerIsAuthorized() ? '' : 'none';
+    const distributorsEntry = document.getElementById('supportDistributorsEntry');
+    if (distributorsEntry) distributorsEntry.style.display = supportWorkerIsAuthorized() ? '' : 'none';
   }
 
   function privacyEscape(value) {
@@ -1366,6 +1382,25 @@
     const user = auth.currentUser;
     return user?.uid === SUPPORT_WORKER_UID && String(user.email || '').trim().toLowerCase() === 'soporte@fredinero.com';
   }
+
+  async function importSupportDistributorRow(row, ensureActive) {
+    ensureActive();
+    if (!supportWorkerIsAuthorized()) throw new Error('Sólo la cuenta de Soporte puede importar.');
+    const validation = window.FredineroDistributors.validateRows([row]);
+    if (!validation.valid || validation.rows.length !== 1) throw new Error('Fila inválida para el catálogo.');
+    const valid = validation.rows[0];
+    const result = await runTransaction(ref(database, `Distribuidoras/${valid.plaza}/${valid.id}`), current => {
+      ensureActive();
+      if (!supportWorkerIsAuthorized()) throw new Error('La cuenta de Soporte cambió.');
+      return current === null ? valid.name : undefined;
+    }, { applyLocally: false });
+    return result.committed === true;
+  }
+  const _supportDistributorsController = window.FredineroDistributorsUI.mount({
+    document, getCurrentUser: () => auth.currentUser, isAuthorized: supportWorkerIsAuthorized,
+    importRow: importSupportDistributorRow, getXLSX: () => window.XLSX,
+    knownPlazas: window.FredineroDistributors.constants.DEFAULT_PLAZAS,
+  });
 
   const SUPPORT_PROFILE_ROLES = new Set(['GERENTE', 'LIDER A', 'LIDER B', 'LIDER C', 'CANJES', 'GESTOR', 'GESTOR DE COBRANZA', 'ADMINISTRATIVO']);
   const SUPPORT_NOTICE_FIELDS = ['correo', 'email', 'rol', 'role', 'plaza', 'nombre_completo', 'nombre', 'plazas_a_cargo', 'plazasACargo', 'managed_plazas', 'managedPlazas'];
@@ -2785,6 +2820,8 @@
   onAuthStateChanged(auth, async (user) => {
     resetSupportNoticeDirectory();
     document.getElementById('supportNoticeDirectoryEntry')?.removeAttribute?.('open');
+    _supportDistributorsController.reset();
+    document.getElementById('supportDistributorsEntry')?.removeAttribute?.('open');
     resetPanelSessionProfile();
     invalidateActivityQueryCache();
     _activityQueryContext = '';
@@ -2795,7 +2832,7 @@
     _prospectAdminData = [];
     _calendarDetailRecords.clear();
     window.__activityRouteGroups = [];
-    ['activitiesSection', 'activityResponseChartsModal', 'prospectCalendarModal', 'pendingProspectsModal'].forEach(id => {
+    ['activitiesSection', 'activityResponseChartsModal', 'annualFeedbackModal', 'prospectCalendarModal', 'pendingProspectsModal'].forEach(id => {
       const section = document.getElementById(id);
       if (section) section.style.display = 'none';
     });
@@ -4397,6 +4434,7 @@
     _activityAnalysisData = null;
     _activityAnalysisSignature = '';
     _activityAnalysisLoading = null;
+    if (typeof resetAnnualFeedbackState === 'function') resetAnnualFeedbackState();
     _activityDetailCache.clear();
     if (typeof window.resetActivityBoard === 'function') window.resetActivityBoard();
     if (!resetLocations && typeof resetActivityRoutesCache === 'function') resetActivityRoutesCache();
@@ -5112,6 +5150,66 @@
     return { page, payload: payloads.length === 1 ? payloads[0] : payloads, scannedBatches: guard };
   }
 
+  async function loadActivityRangeAnalysisData(responseType = '') {
+    const criteria = currentActivityFilterCriteria();
+    const context = activityEnsureQueryContext();
+    const signature = `${context}|${activityFilterSignature(criteria)}`;
+    const entry = _activityPageSession?.directEntry;
+    if (!entry || entry.signature !== signature) throw new Error('Pulsa Buscar con los filtros actuales antes de solicitar gráficos.');
+    const sessionUser = auth.currentUser;
+    const active = () => {
+      entry.ensureActive();
+      if (auth.currentUser !== sessionUser || signature !== `${activityQueryContextKey()}|${activityFilterSignature(currentActivityFilterCriteria())}`) throw new Error('La sesión o los filtros cambiaron durante los gráficos.');
+    };
+    active();
+    const loadingSignature = `${signature}|range|${responseType}`;
+    if (_activityAnalysisLoading?.signature === loadingSignature) return _activityAnalysisLoading.promise;
+    const promise = (async () => {
+      let estimatedBytes = 0;
+      // Sólo las fichas dentro de los límites ya usados por Buscar. Nunca
+      // enumerar gestor_activities ni verificar fechas de otros períodos.
+      while (!entry.complete) {
+        active();
+        const result = await activityEnsureDirectRecords(entry, Infinity);
+        estimatedBytes += result.estimatedBytes || 0;
+      }
+      active();
+      const records = consolidateActivityExportProspects(entry.records.map(activityAnalysisPreview));
+      // El análisis de conteos no necesita texto libre. Los gráficos de
+      // respuestas sí: leer sólo las hojas que realmente consume ese botón.
+      const fields = responseType === 'GENERAL' ? ['se_atiende_a', 'visitado_a', 'persona_atendida', 'motivo', 'comentarios']
+        : responseType === 'COBRANZA' ? ['se_atiende_a', 'visitado_a', 'persona_atendida']
+        : responseType === 'PROSPECCION' ? ['tipo_prospeccion_otro', 'motivo_no_cita', 'motivo_no_agenda', 'motivo', 'referido_interno'] : [];
+      await Promise.all(records.filter(record => activityCategory(record) === responseType).map(async record => {
+        await Promise.all(fields.filter(field => record[field] === undefined).map(async field => {
+          const key = `${context}|range-response|${activityRecordPath(record)}/${field}`;
+          let cached = _activityMetadataCache.get(key);
+          if (!cached || Date.now() - cached.at >= ACTIVITY_QUERY_TTL_MS) {
+            cached = { at: Date.now(), promise: activityBoundedRead(async () => {
+              const value = (await get(ref(database, `${activityRecordPath(record)}/${field}`))).val();
+              estimatedBytes += estimateDataUsageBytes(value);
+              return typeof value === 'string' && value.length <= 1200 && !/^\s*data:|;base64,/i.test(value) ? value : null;
+            }, active, { signal: entry.controller.signal }) };
+            _activityMetadataCache.set(key, cached);
+            cached.promise.catch(() => { if (_activityMetadataCache.get(key) === cached) _activityMetadataCache.delete(key); });
+          }
+          record[field] = await cached.promise;
+          active();
+        }));
+      }));
+      active();
+      _activityAnalysisData = records;
+      _activityAnalysisSignature = signature;
+      recordPanelDataUsage('PANEL_ACTIVITY_GRAPHICS_RANGE', { records: records.length, estimatedBytes, scope: 'Fichas del rango solicitado; sin historial, fotos ni perfiles completos' });
+      return records;
+    })();
+    _activityAnalysisLoading = { signature: loadingSignature, promise };
+    try { return await promise; }
+    finally { if (_activityAnalysisLoading?.promise === promise) _activityAnalysisLoading = null; }
+  }
+
+  // Recolector histórico conservado para contratos existentes; los botones de
+  // gráficos NO lo invocan. Usan exclusivamente loadActivityRangeAnalysisData.
   async function loadActivityAnalysisData() {
     const criteria = currentActivityFilterCriteria();
     if (!criteria.startValue || !criteria.endValue || criteria.start > criteria.end) {
@@ -5280,6 +5378,12 @@
 
   window.showActivities = async function() {
     if (typeof cancelActivityRoutesLoad === 'function') cancelActivityRoutesLoad();
+    cancelActivityDirectLoad();
+    _activityPageSession = null;
+    _activitiesData = [];
+    _activitiesFiltered = [];
+    _activityAnalysisData = null;
+    _activityAnalysisSignature = '';
     document.getElementById('app').style.display = 'block';
     document.getElementById('moduleLanding').style.display = 'none';
     document.getElementById('attendanceWorkspace').style.display = 'none';
@@ -5323,7 +5427,8 @@
     }
     document.getElementById('deleteActivitiesBtn').style.display = activityCanManageAll() ? '' : 'none';
     document.getElementById('prospectCalendarBtn').style.display = activityCanUseProspectCalendar() ? '' : 'none';
-    await window.loadTodayProspectAppointments();
+    const agenda = document.getElementById('activityTodayAppointments');
+    if (agenda) agenda.innerHTML = '<strong>Agenda de actividades</strong><div style="font-size:12px;margin-top:5px">Entrar a Actividades no consulta citas ni promesas de pago.</div><button type="button" class="btn-export" style="margin-top:10px;background:#0F766E" onclick="window.loadTodayProspectAppointments()">Consultar agenda de hoy</button>';
   };
 
   function setActivityModalVisibility(id, visible) {
@@ -5331,17 +5436,24 @@
     if (modal) modal.style.display = visible ? 'block' : 'none';
   }
 
-  window.initializeActivityGraphics = async function(details) {
+  window.initializeActivityGraphics = function(details) {
     if (!details?.open) return;
     const container = document.getElementById('activityPerformanceContainer');
+    if (container && !_activityAnalysisData) container.innerHTML = '<div style="padding:12px;color:#5B21B6">Abrir esta sección no descarga datos. Pulsa Buscar y luego Cargar gráficos del rango completo. Retroalimentación anual tiene su propia consulta por año y sucursal.</div>';
+  };
+  window.loadActivityGraphics = async function() {
+    const container = document.getElementById('activityPerformanceContainer');
+    const button = document.getElementById('activityGraphicsLoadButton');
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
     if (container) container.innerHTML = '<div style="background:#fff;border:1px solid #DDD6FE;border-radius:10px;padding:14px;color:#5B21B6">⏳ Cargando análisis del rango y filtros seleccionados, sin evidencias...</div>';
     try {
-      const records = await loadActivityAnalysisData();
+      const records = await loadActivityRangeAnalysisData();
       window.renderActivityPerformanceDashboard(records);
       window.tidyActivityDataReading();
     } catch (error) {
       if (container) container.innerHTML = `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:14px;color:#B91C1C">❌ No se pudo cargar el análisis: ${activityText(error.message)}</div>`;
-    }
+    } finally { if (button) button.disabled = false; }
   };
   window.openAnnualFeedbackModal = function() {
     const select = document.getElementById('annualFeedbackPlaza');
@@ -5361,9 +5473,10 @@
     setActivityModalVisibility('activityResponseChartsModal', true);
     if (container) container.innerHTML = '<div style="background:#fff;border:1px solid #BFDBFE;border-radius:10px;padding:14px;color:#1D4ED8">⏳ Cargando respuestas del rango y filtros seleccionados, sin evidencias...</div>';
     try {
-      window.renderActivityResponseCharts(normalisedType, await loadActivityAnalysisData());
+      const records = await loadActivityRangeAnalysisData(normalisedType);
+      if (_activityResponseChartType === normalisedType) window.renderActivityResponseCharts(normalisedType, records);
     } catch (error) {
-      if (container) container.innerHTML = `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:14px;color:#B91C1C">❌ No se pudieron cargar las respuestas: ${activityText(error.message)}</div>`;
+      if (container && _activityResponseChartType === normalisedType) container.innerHTML = `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:14px;color:#B91C1C">❌ No se pudieron cargar las respuestas: ${activityText(error.message)}</div>`;
     }
   };
   window.closeResponseChartsModal = function() {
@@ -5601,78 +5714,167 @@
     }
   };
 
+  const _annualFeedbackCountCache = new Map();
+  let _annualFeedbackRun = 0;
+  function resetAnnualFeedbackState() {
+    _annualFeedbackRun++;
+    _annualFeedbackCountCache.clear();
+    _annualFeedbackExport = null;
+    const button = document.getElementById('annualFeedbackLoadButton');
+    if (button) button.disabled = false;
+    const downloads = document.getElementById('annualFeedbackDownloads');
+    if (downloads) downloads.style.display = 'none';
+  }
+
   function annualFeedbackPreview(record) {
-    return { ...activityPreview(record), estatus_alta: record.estatus_alta, estado_alta: record.estado_alta, status_alta: record.status_alta };
-  }
-
-  async function loadAnnualFeedbackActivities(plazas, start, end) {
-    const activities = [], payloads = [];
-    for (const plaza of plazas) {
-      const session = { start, end, sourcePath: `activity_summaries/plazas/${plaza}`, cursorKey: firebasePushIdBoundary(end, 'z'), seen: new Set(), pendingMatches: [], hasMore: false };
-      do {
-        const result = await loadActivityTextPage(session, annualFeedbackPreview);
-        payloads.push(result.payload);
-        result.page.forEach(record => {
-          const timestamp = Number(activityCreatedTimestamp(record) || 0);
-          if (timestamp >= start && timestamp <= end && normaliseActivityText(record.plaza) === plaza && isInManagerActivityScope(record)) activities.push(record);
-        });
-      } while (session.hasMore);
+    const fields = ['uid', 'user_uid', 'plaza', 'created_at', 'timestamp', 'fecha_hora_registro', 'tipo', 'activity_type', 'tipo_actividad', 'categoria_actividad', 'activity_category', 'categoria', 'es_expediente_prospeccion', 'estado_expediente', 'se_agenda_cita', 'estatus_alta', 'estado_alta', 'status_alta'];
+    const preview = { id: record.id };
+    for (const field of fields) {
+      const value = record[field];
+      if (typeof value === 'string' && value.length <= 160 || typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value)) preview[field] = value;
     }
-    return { activities, payloads };
+    // La clasificación histórica también reconoce la presencia del nombre,
+    // pero el conteo no necesita conservar ni descargar ese nombre aparte.
+    if (typeof record.nombre_prospecto === 'string' && record.nombre_prospecto) preview.nombre_prospecto = true;
+    return preview;
   }
 
-  window.loadAnnualFeedback = async function() {
+  async function loadAnnualFeedbackActivities(plazas, start, end, ensureActive = () => {}) {
+    const counts = new Map(), seen = new Set();
+    let records = 0, estimatedBytes = 0, skipped = 0;
+    const allowed = prospectSectionPlazas();
+    if (!plazas.length || plazas.some(plaza => !allowed.includes(plaza)) || !Number.isFinite(start) || !Number.isFinite(end) || start > end) throw new Error('Alcance o año inválido para el reporte anual.');
+    for (const plaza of [...new Set(plazas)]) {
+      let cursor = firebasePushIdBoundary(end, 'z');
+      let more = true;
+      while (more) {
+        ensureActive();
+        const snap = await activityBoundedRead(() => get(query(ref(database, `activity_summaries/plazas/${plaza}`), orderByKey(), startAt(firebasePushIdBoundary(start, '-')), endAt(cursor), limitToLast(ACTIVITY_RESULTS_PAGE_SIZE + 1))), ensureActive);
+        estimatedBytes += estimateDataUsageBytes(snap.val());
+        const rows = [];
+        if (snap.exists()) snap.forEach(child => { rows.push({ key: String(child.key), value: annualFeedbackPreview({ ...(child.val() || {}), id: String(child.key) }) }); });
+        rows.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+        more = rows.length === ACTIVITY_RESULTS_PAGE_SIZE + 1;
+        if (more && rows[0].key >= cursor) throw new Error('El cursor anual no avanzó; no se mostrarán conteos parciales.');
+        if (more) cursor = rows[0].key;
+        for (const { key, value: record } of more ? rows.slice(1) : rows) {
+          ensureActive();
+          const timestamp = activityCreatedTimestamp(record);
+          const uid = String(record.user_uid || record.uid || '');
+          if (!/^[A-Za-z0-9_-]{20}$/.test(key) || !uid || timestamp < start || timestamp > end || normaliseActivityText(record.plaza) !== plaza || !isInManagerActivityScope(record) || seen.has(key)) { skipped++; continue; }
+          if (activityIsManagerScope()) {
+            const canonicalPlaza = (await activityBoundedRead(() => get(ref(database, `gestor_activities/${key}/plaza`)), ensureActive)).val();
+            estimatedBytes += estimateDataUsageBytes(canonicalPlaza);
+            if (typeof canonicalPlaza !== 'string' || normaliseActivityText(canonicalPlaza) !== plaza || !isInManagerActivityScope({ plaza: canonicalPlaza })) { skipped++; continue; }
+          }
+          seen.add(key);
+          const countKey = `${plaza}|${uid}`;
+          if (!counts.has(countKey)) counts.set(countKey, { uid, plaza, general: 0, cobranza: 0, prospeccion: 0, citasAlta: 0, citasSinAlta: 0 });
+          const stat = counts.get(countKey);
+          const type = activityCategory(record);
+          stat[type === 'GENERAL' ? 'general' : type === 'COBRANZA' ? 'cobranza' : 'prospeccion']++;
+          if (type === 'PROSPECCION' && (record.se_agenda_cita === true || normaliseActivityText(record.se_agenda_cita) === 'SI')) {
+            const alta = normaliseActivityText(record.estatus_alta || record.estado_alta || record.status_alta) === 'ALTA' || normaliseActivityText(record.estado_expediente) === 'ALTA';
+            stat[alta ? 'citasAlta' : 'citasSinAlta']++;
+          }
+          records++;
+        }
+      }
+    }
+    ensureActive();
+    return { counts: Array.from(counts.values()), records, estimatedBytes, skipped };
+  }
+
+  async function loadAnnualFeedbackMembers(plazas, ensureActive = () => {}) {
+    const context = activityEnsureQueryContext();
+    const key = `${context}|annual-members|${[...plazas].sort().join(',')}`;
+    let cached = _activityMetadataCache.get(key);
+    const reused = Boolean(cached && Date.now() - cached.at < ACTIVITY_QUERY_TTL_MS);
+    if (!cached || Date.now() - cached.at >= ACTIVITY_QUERY_TTL_MS) {
+      const sessionUser = auth.currentUser;
+      const active = () => { ensureActive(); if (auth.currentUser !== sessionUser || context !== activityQueryContextKey()) throw new Error('La sesión cambió durante el directorio anual.'); };
+      cached = { at: Date.now(), promise: (async () => {
+        let directory = {}, estimatedBytes = 0;
+        try {
+          directory = (await activityBoundedRead(() => get(ref(database, 'notice_directory/by_uid')), active)).val() || {};
+          estimatedBytes += estimateDataUsageBytes(directory);
+        } catch (error) { active(); /* Sin directorio: sólo hojas escalares, nunca perfiles completos. */ }
+        const uids = await activityCachedKeys('users', active);
+        const actualRoles = new Set(ANNUAL_FEEDBACK_ROLES.map(item => item.key));
+        const members = (await Promise.all(uids.map(async uid => {
+          const saved = directory[uid] || {};
+          const readField = async field => {
+            const value = (await activityBoundedRead(() => get(ref(database, `users/${uid}/${field}`)), active)).val();
+            estimatedBytes += estimateDataUsageBytes(value);
+            return typeof value === 'string' && value.length <= 200 ? value : '';
+          };
+          const plaza = normaliseActivityText(typeof saved.plaza === 'string' ? saved.plaza : await readField('plaza'));
+          if (!plazas.includes(plaza)) return null;
+          const role = normaliseActivityText(typeof saved.role === 'string' ? saved.role : await readField('rol'));
+          if (!actualRoles.has(annualFeedbackRole(role))) return null;
+          const name = typeof saved.name === 'string' && saved.name ? saved.name : await readField('nombre_completo') || await readField('nombre') || await readField('correo') || 'Sin nombre';
+          return { uid, name, role, plaza };
+        }))).filter(Boolean);
+        active();
+        return { members, estimatedBytes };
+      })() };
+      _activityMetadataCache.set(key, cached);
+      cached.promise.catch(() => { if (_activityMetadataCache.get(key) === cached) _activityMetadataCache.delete(key); });
+    }
+    const result = await cached.promise;
+    ensureActive();
+    return reused ? { ...result, estimatedBytes: 0 } : result;
+  }
+
+  window.loadAnnualFeedback = async function(options = {}) {
     const container = document.getElementById('annualFeedbackContainer');
     const downloadActions = document.getElementById('annualFeedbackDownloads');
+    const loadButton = document.getElementById('annualFeedbackLoadButton');
+    if (loadButton?.disabled) return;
     const year = Number(document.getElementById('annualFeedbackYear').value);
     const allowed = prospectSectionPlazas();
     const selectedPlaza = normaliseActivityText(document.getElementById('annualFeedbackPlaza').value) || (activityIsManagerScope() ? allowed[0] : '');
     if (!Number.isInteger(year) || year < 2020 || year > 2099) { alert('Indica un año válido.'); return; }
+    if (!allowed.length) { alert('No se pudo validar tu alcance. Abre Actividades nuevamente.'); return; }
     if (selectedPlaza && !allowed.includes(selectedPlaza)) { alert('La sucursal seleccionada no pertenece a tu alcance.'); return; }
+    const context = activityEnsureQueryContext();
+    const sessionUser = auth.currentUser;
+    const run = ++_annualFeedbackRun;
+    const active = () => {
+      if (run !== _annualFeedbackRun || auth.currentUser !== sessionUser || context !== activityQueryContextKey() || year !== Number(document.getElementById('annualFeedbackYear').value) || selectedPlaza !== (normaliseActivityText(document.getElementById('annualFeedbackPlaza').value) || (activityIsManagerScope() ? prospectSectionPlazas()[0] : ''))) throw new Error('La sesión, año o sucursal cambió. Reporte cancelado.');
+    };
+    if (loadButton) loadButton.disabled = true;
     _annualFeedbackExport = null;
     if (downloadActions) downloadActions.style.display = 'none';
     container.innerHTML = '<div style="padding:8px 0;color:#5B21B6">⏳ Generando retroalimentación anual...</div>';
     try {
       const start = new Date(year, 0, 1).getTime();
       const end = new Date(year + 1, 0, 1).getTime() - 1;
-      const { activities, payloads } = await loadAnnualFeedbackActivities(selectedPlaza ? [selectedPlaza] : allowed, start, end);
-      const usersSnap = await get(ref(database, 'users'));
-      recordPanelDataUsage('PANEL_ANNUAL_FEEDBACK', {
-        records: activities.length,
-        payload: [payloads, usersSnap.val()],
-        scope: `${year}${selectedPlaza ? ` · ${selectedPlaza}` : ''}`,
-      });
-      const actualRoles = new Set(['GERENTE', 'LIDER A', 'LIDER B', 'LIDER C', 'CANJES', 'GESTOR', 'GESTOR DE COBRANZA']);
-      const members = [];
-      if (usersSnap.exists()) usersSnap.forEach(child => {
-        const user = child.val() || {};
-        const role = normaliseActivityText(user.rol);
-        const plaza = normaliseActivityText(user.plaza);
-        const uid = String(child.key || '');
-        if (uid && allowed.includes(plaza) && actualRoles.has(role) && (!selectedPlaza || plaza === selectedPlaza)) members.push({ uid, name: user.nombre_completo || user.nombre || user.correo || 'Sin nombre', role, plaza });
-      });
+      const plazas = selectedPlaza ? [selectedPlaza] : allowed;
+      const cacheKey = `${context}|${year}|${plazas.join(',')}`;
+      let report = _annualFeedbackCountCache.get(cacheKey);
+      const reused = options.force !== true && report && Date.now() - report.at < ACTIVITY_QUERY_TTL_MS;
+      if (!reused) {
+        if (options.force === true) _activityMetadataCache.delete(`${context}|annual-members|${[...plazas].sort().join(',')}`);
+        const result = await loadAnnualFeedbackActivities(plazas, start, end, active);
+        const directory = await loadAnnualFeedbackMembers(plazas, active);
+        active();
+        report = { ...result, members: directory.members, at: Date.now() };
+        _annualFeedbackCountCache.set(cacheKey, report);
+        while (_annualFeedbackCountCache.size > 3) _annualFeedbackCountCache.delete(_annualFeedbackCountCache.keys().next().value);
+        recordPanelDataUsage('PANEL_ANNUAL_FEEDBACK', { records: report.records, estimatedBytes: result.estimatedBytes + directory.estimatedBytes, scope: `${year} · fichas por sucursal y directorio mínimo; sin perfiles completos` });
+      }
+      active();
+      const members = report.members;
       if (!members.length) {
         container.innerHTML = '<div style="background:#fff;border:1px solid #DDD6FE;border-radius:10px;padding:14px;color:#5B21B6">No hay usuarios operativos configurados para la sucursal seleccionada.</div>';
         return;
       }
-      const memberByUid = new Map(members.map(member => [member.uid, member]));
       const stats = new Map(members.map(member => [member.uid, { ...member, general: 0, cobranza: 0, prospeccion: 0, citasAlta: 0, citasSinAlta: 0 }]));
-      activities.forEach(record => {
-        const uid = String(record.user_uid || record.uid || '');
-        const member = memberByUid.get(uid);
-        if (!member || normaliseActivityText(record.plaza) !== member.plaza) return;
-        const stat = stats.get(uid);
-        const type = activityCategory(record);
-        if (type === 'GENERAL') stat.general += 1;
-        if (type === 'COBRANZA') stat.cobranza += 1;
-        if (type === 'PROSPECCION') {
-          stat.prospeccion += 1;
-          const scheduled = record.se_agenda_cita === true || record.se_agenda_cita === 'SI';
-          if (scheduled) {
-            const alta = normaliseActivityText(record.estatus_alta || record.estado_alta || record.status_alta) === 'ALTA' || prospectWorkflowStage(record) === 'ALTA';
-            if (alta) stat.citasAlta += 1; else stat.citasSinAlta += 1;
-          }
-        }
+      report.counts.forEach(count => {
+        const stat = stats.get(count.uid);
+        if (!stat || count.plaza !== stat.plaza) return;
+        ['general', 'cobranza', 'prospeccion', 'citasAlta', 'citasSinAlta'].forEach(field => { stat[field] += count[field]; });
       });
       const plazaGroups = new Map();
       Array.from(stats.values()).forEach(stat => {
@@ -5691,12 +5893,24 @@
       }).join('');
       _annualFeedbackExport = { year, selectedPlaza, stats: Array.from(stats.values()) };
       if (downloadActions) downloadActions.style.display = 'flex';
-      container.innerHTML = `<div style="font-weight:900;color:#5B21B6">Retroalimentación anual ${year}</div><div style="font-size:12px;color:#6B7280;margin:4px 0 12px">Solo se muestran roles que existen realmente en cada sucursal; si una plaza no tiene Líder C, no aparece una fila vacía.</div>${reports}`;
+      container.innerHTML = `<div style="font-weight:900;color:#5B21B6">Retroalimentación anual ${year}</div><div style="font-size:12px;color:#6B7280;margin:4px 0 12px">${reused ? 'Caché de esta sesión: sin descargas adicionales. ' : ''}Conteos de las fichas disponibles del año por captura; históricos sin ficha no se reconstruyen ni se escanean. RTDB no ofrece COUNT ni proyección: se leen fichas ligeras, nunca perfiles completos, fotos o bitácoras. Solo aparecen roles configurados en la sucursal.${report.skipped ? ` Se excluyeron ${report.skipped} fichas inconsistentes.` : ''} Consulta: ${new Date(report.at).toLocaleString('es-MX')}. <button type="button" class="btn-export" style="background:#64748B;padding:5px 8px;font-size:11px" onclick="window.loadAnnualFeedback({force:true})">Actualizar conteos</button></div>${reports}`;
     } catch (error) {
+      if (run !== _annualFeedbackRun || auth.currentUser !== sessionUser) return;
       _annualFeedbackExport = null;
       if (downloadActions) downloadActions.style.display = 'none';
       container.innerHTML = `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:13px;color:#B91C1C">❌ No se pudieron generar los reportes: ${activityText(error.message)}</div>`;
-    }
+    } finally { if (run === _annualFeedbackRun && loadButton) loadButton.disabled = false; }
+  };
+
+  window.invalidateAnnualFeedbackSelection = function() {
+    _annualFeedbackRun++;
+    _annualFeedbackExport = null;
+    const actions = document.getElementById('annualFeedbackDownloads');
+    if (actions) actions.style.display = 'none';
+    const button = document.getElementById('annualFeedbackLoadButton');
+    if (button) button.disabled = false;
+    const container = document.getElementById('annualFeedbackContainer');
+    if (container) container.textContent = 'Los filtros cambiaron. Pulsa Cargar retroalimentación anual; cambiar filtros no descarga datos.';
   };
 
   function annualFeedbackWorksheet(reportType) {
@@ -6395,9 +6609,9 @@
     const analysisSignature = typeof _activityAnalysisSignature === 'string' ? _activityAnalysisSignature : '';
     const currentAnalysis = analysisSignature === `${activityQueryContextKey()}|${activityFilterSignature(criteria)}`;
     // Buscar/Cargar más nunca completan todo el rango por un gráfico que quedó
-    // abierto. Sólo abrirlo o pulsar su botón solicita ese análisis explícito.
+    // abierto. Sólo pulsar Cargar gráficos solicita el análisis explícito; abrir no descarga.
     if (graphicsContainer && !currentAnalysis) {
-      graphicsContainer.innerHTML = `<div style="background:#fff;border:1px solid #DDD6FE;border-radius:10px;padding:14px;color:#5B21B6">La consulta cambió. ${graphics?.open ? '<button type="button" onclick="window.initializeActivityGraphics(document.getElementById(\'activityGraphicsSection\'))" style="margin:8px;padding:8px 12px;border:0;border-radius:8px;background:#6D28D9;color:#fff;cursor:pointer">Cargar gráficos del rango completo</button>' : 'Abre este bloque sólo si necesitas cargar el análisis completo del rango.'} Las búsquedas no lo descargan automáticamente.</div>`;
+      graphicsContainer.innerHTML = `<div style="background:#fff;border:1px solid #DDD6FE;border-radius:10px;padding:14px;color:#5B21B6">La consulta cambió. ${graphics?.open ? '<button type="button" onclick="window.loadActivityGraphics()" style="margin:8px;padding:8px 12px;border:0;border-radius:8px;background:#6D28D9;color:#fff;cursor:pointer">Cargar gráficos del rango completo</button>' : 'Abrir no descarga. Pulsa Cargar gráficos sólo si necesitas el rango completo.'} Las búsquedas no lo descargan automáticamente.</div>`;
     }
     if (_activityResponseChartType && document.getElementById('activityResponseChartsModal')?.style.display === 'block' && !currentAnalysis) {
       const responses = document.getElementById('activityResponseChartsContainer');
