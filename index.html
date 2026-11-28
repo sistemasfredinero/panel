@@ -76,6 +76,14 @@
     .activity-filter-option { display:flex; align-items:center; gap:8px; padding:7px 6px; border-radius:7px; color:#344054; font-size:12px; cursor:pointer; }
     .activity-filter-option:hover { background:#F8FAFC; }
     .activity-filter-option input { width:15px; height:15px; accent-color:#6D28D9; flex:0 0 auto; }
+    .filter-group.role-filter-group { width:190px; max-width:100%; }
+    .role-filter-control { position:relative; width:100%; min-width:0; }
+    .role-filter-control .activity-filter-trigger { min-height:36px; }
+    .role-filter-control .activity-filter-trigger:focus-visible { outline:2px solid #6D28D9; outline-offset:2px; }
+    .role-filter-control .activity-filter-trigger > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .role-filter-control .activity-filter-menu { width:min(300px, calc(100vw - 48px)); box-sizing:border-box; }
+    .role-filter-control .activity-filter-option { margin:0; font-size:13px; font-weight:400; }
+    .role-filter-control input[type="checkbox"] { padding:0; }
     .btn-search {
       background: #1A7A3C; color: #fff; border: none; border-radius: 8px;
       padding: 10px 24px; font-size: 14px; font-weight: 700; cursor: pointer; transition: background 0.2s;
@@ -644,7 +652,7 @@
         </div>
         <div class="filter-group">
           <label>Rol</label>
-          <select id="filtroRol">
+          <select id="filtroRol" multiple data-role-multiselect>
             <option value="">Todos</option>
             <option value="GERENTE">Gerente</option>
             <option value="LIDER A">Lider A</option>
@@ -774,7 +782,7 @@
       <div class="filter-group"><label>Fecha final</label><input type="date" id="activityEndDate" /></div>
       <div class="filter-group"><label>Tipo</label><select id="activityType"><option value="">Todos</option><option value="GENERAL">General</option><option value="COBRANZA">Cobranza</option><option value="PROSPECCION">Prospección</option></select></div>
       <div class="filter-group activity-filter-multiselect"><label>Actividades</label><button type="button" id="activityActionTrigger" class="activity-filter-trigger" aria-haspopup="true" aria-expanded="false" onclick="window.toggleActivityActionMenu(event)"><span id="activityActionSelectionLabel">Todas las actividades</span><span aria-hidden="true">▾</span></button><div id="activityActionMenu" class="activity-filter-menu" onclick="event.stopPropagation()"><div class="activity-filter-menu-head"><strong>Selecciona una o varias</strong><button type="button" class="activity-filter-clear" onclick="window.clearActivityActionFilters()">Limpiar</button></div><div id="activityActionOptions"></div></div></div>
-      <div class="filter-group"><label>Rol</label><select id="activityRole"><option value="">Todos</option><option value="GERENTE">Gerente</option><option value="LIDER A">Líder A</option><option value="LIDER B">Líder B</option><option value="LIDER C">Líder C</option><option value="CANJES">Canjes</option><option value="GESTOR">Gestor</option><option value="GESTOR DE COBRANZA">Gestor de cobranza</option></select></div>
+      <div class="filter-group"><label>Rol</label><select id="activityRole" multiple data-role-multiselect><option value="">Todos</option><option value="GERENTE">Gerente</option><option value="LIDER A">Líder A</option><option value="LIDER B">Líder B</option><option value="LIDER C">Líder C</option><option value="CANJES">Canjes</option><option value="GESTOR">Gestor</option><option value="GESTOR DE COBRANZA">Gestor de cobranza</option></select></div>
       <div class="filter-group"><label>Plaza</label><select id="activityPlaza"><option value="">Todas</option><option value="TAMPICO">Tampico</option><option value="MADERO">Madero</option><option value="POZA">Poza</option><option value="TUXPAN">Tuxpan</option><option value="VALLES">Valles</option><option value="XALAPA">Xalapa</option><option value="MANTE">Mante</option><option value="PAPANTLA">Papantla</option><option value="SALTILLO">Saltillo</option><option value="CHIHUAHUA">Chihuahua</option><option value="ADMINISTRATIVO">Administrativo</option></select></div>
       <div class="filter-group"><label>Buscar usuario</label><input id="activityUser" placeholder="Nombre o correo..." style="min-width:210px" /></div>
       <button class="btn-search" style="background:#6D28D9" onclick="window.searchActivities()">Buscar</button>
@@ -915,7 +923,7 @@
       </div>
       <div>
         <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:5px">Rol</label>
-        <select id="vpRol" style="width:100%;padding:8px 10px;border:1.5px solid #D0DDD0;border-radius:8px;font-size:13px;color:#1A2E1A;box-sizing:border-box">
+        <select id="vpRol" multiple data-role-multiselect style="width:100%;padding:8px 10px;border:1.5px solid #D0DDD0;border-radius:8px;font-size:13px;color:#1A2E1A;box-sizing:border-box">
           <option value="">Todos</option>
           <option value="GERENTE">Gerente</option>
           <option value="LIDER A">Lider A</option>
@@ -3001,7 +3009,7 @@
   async function filterAndRender() {
     const tipo       = document.getElementById('filtroTipo').value;
     const buscar     = document.getElementById('filtroUsuario').value.toLowerCase();
-    const filtroRol  = document.getElementById('filtroRol').value.toUpperCase();
+    const filtroRoles = getSelectedRoleValues('filtroRol');
     const filtroPlz  = branchKey(document.getElementById('filtroPlaza').value);
     // Nota: el filtro de fechas ya lo aplica Firebase en loadData, no se repite aqui
 
@@ -3021,7 +3029,7 @@
         || terminos.some(t => nombre.includes(t) || correo.includes(t));
       return (!tipo      || r.tipo === tipo)
         && coincideUsuario
-        && (!filtroRol || userRol === filtroRol)
+        && matchesSelectedRoles(userRol, filtroRoles)
         && (!filtroPlz || userPlaza === filtroPlz);
     });
 
@@ -3048,7 +3056,7 @@
       const coincideUsuario = terminos.length === 0
         || terminos.some(t => nombre.includes(t) || correo.includes(t));
       return coincideUsuario
-        && (!filtroRol || userRol === filtroRol)
+        && matchesSelectedRoles(userRol, filtroRoles)
         && (!filtroPlz || userPlaza === filtroPlz);
     });
     // Construir lista de registros con campos que espera renderAlerts
@@ -3085,7 +3093,7 @@
             const correoViaje = String(u.correo || '').toLowerCase();
             return nombreViaje.includes(t) || correoViaje.includes(t);
           });
-          if (!coincideViaje || (filtroRol && String(u.rol || '').toUpperCase() !== filtroRol) || (filtroPlz && branchKey(u.plaza) !== filtroPlz)) return;
+          if (!coincideViaje || !matchesSelectedRoles(u.rol, filtroRoles) || (filtroPlz && branchKey(u.plaza) !== filtroPlz)) return;
           viajesParaAlertas.push({
             id: c.key,
             uid: v.user_uid,
@@ -3968,6 +3976,116 @@
   function activityFilterRecordAction(record) {
     return normaliseActivityText(record.gestion_realizada || record.tipo_accion || record.accion_prospeccion || '');
   }
+  // Los tres filtros comparten casillas. El rol del perfil NO es multirrol.
+  function getSelectedRoleValues(id) {
+    const select = document.getElementById(id);
+    if (!select) return [];
+    const values = select.multiple && select.selectedOptions
+      ? Array.from(select.selectedOptions, option => option.value) : [select.value || ''];
+    return Array.from(new Set(values.map(value => String(value || '').trim().toUpperCase()).filter(Boolean))).sort();
+  }
+  function matchesSelectedRoles(role, roles = []) {
+    return !roles.length || roles.includes(String(role || '').trim().toUpperCase());
+  }
+  function updateRoleMultiselectUI(id) {
+    const select = document.getElementById(id);
+    const trigger = document.getElementById(id + 'Trigger');
+    if (!select || !trigger) return;
+    const roles = getSelectedRoleValues(id);
+    const labels = Array.from(select.options).filter(option => roles.includes(option.value)).map(option => option.textContent);
+    const summary = !roles.length ? 'Todos los roles' : roles.length <= 2 ? labels.join(', ') : `${roles.length} roles seleccionados`;
+    trigger.querySelector('span').textContent = summary;
+    trigger.title = labels.length ? labels.join(', ') : 'Todos los roles';
+    trigger.setAttribute('aria-label', 'Roles: ' + summary);
+    const menu = document.getElementById(id + 'Menu');
+    trigger.setAttribute('aria-expanded', menu.classList.contains('active') ? 'true' : 'false');
+    menu.querySelectorAll('input[type="checkbox"]').forEach(input => {
+      input.checked = input.value ? roles.includes(input.value) : roles.length === 0;
+    });
+  }
+  function closeRoleFilterMenus(exceptId = '', restoreFocus = false) {
+    ['filtroRol', 'activityRole', 'vpRol'].forEach(id => {
+      const menu = document.getElementById(id + 'Menu');
+      if (id === exceptId || !menu?.classList.contains('active')) return;
+      menu.classList.remove('active');
+      document.getElementById(id + 'Trigger')?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) document.getElementById(id + 'Trigger')?.focus();
+    });
+  }
+  window.toggleRoleFilterMenu = function(id, event) {
+    event?.stopPropagation();
+    const menu = document.getElementById(id + 'Menu');
+    if (!menu) return;
+    closeRoleFilterMenus(id);
+    menu.classList.toggle('active');
+    menu.style.left = '0'; menu.style.right = 'auto';
+    if (menu.classList.contains('active') && menu.getBoundingClientRect().right > window.innerWidth - 16) {
+      menu.style.left = 'auto'; menu.style.right = '0';
+    }
+    updateRoleMultiselectUI(id);
+  };
+  window.setRoleFilterSelection = function(id, value, checked) {
+    const select = document.getElementById(id);
+    if (!select || !['filtroRol', 'activityRole', 'vpRol'].includes(id)) return;
+    const option = Array.from(select.options).find(item => item.value === value);
+    if (!option) return;
+    if (!value) Array.from(select.options).forEach(item => { item.selected = false; });
+    else {
+      option.selected = !!checked;
+      Array.from(select.options).filter(item => !item.value).forEach(item => { item.selected = false; });
+    }
+    updateRoleMultiselectUI(id);
+    // Mismo ID/evento: cancela consultas obsoletas y recalcula disponibilidad LOCAL.
+    // No busca, exporta ni inicia consultas por marcar o abrir las casillas.
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  window.clearRoleFilterSelection = function(id) {
+    window.setRoleFilterSelection(id, '', true);
+  };
+  function initRoleMultiselects() {
+    ['filtroRol', 'activityRole', 'vpRol'].forEach(id => {
+      const select = document.getElementById(id);
+      if (!select || document.getElementById(id + 'Trigger')) return;
+      const control = document.createElement('div');
+      select.parentElement.classList.add('role-filter-group');
+      control.className = 'role-filter-control';
+      const trigger = document.createElement('button');
+      trigger.type = 'button'; trigger.id = id + 'Trigger'; trigger.className = 'activity-filter-trigger';
+      trigger.innerHTML = '<span>Todos los roles</span><span aria-hidden="true">▾</span>';
+      trigger.setAttribute('aria-controls', id + 'Menu'); trigger.setAttribute('aria-expanded', 'false');
+      trigger.addEventListener('click', event => window.toggleRoleFilterMenu(id, event));
+      const menu = document.createElement('div');
+      menu.id = id + 'Menu'; menu.className = 'activity-filter-menu';
+      menu.setAttribute('role', 'group'); menu.setAttribute('aria-label', 'Seleccionar uno o varios roles');
+      const head = document.createElement('div'); head.className = 'activity-filter-menu-head';
+      const title = document.createElement('strong'); title.textContent = 'Selecciona uno o varios';
+      const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'activity-filter-clear'; clear.textContent = 'Limpiar';
+      clear.addEventListener('click', () => window.clearRoleFilterSelection(id)); head.append(title, clear); menu.append(head);
+      Array.from(select.options).forEach(option => {
+        const label = document.createElement('label'); label.className = 'activity-filter-option';
+        const input = document.createElement('input'); input.type = 'checkbox'; input.value = option.value;
+        input.addEventListener('change', () => window.setRoleFilterSelection(id, input.value, input.checked));
+        const text = document.createElement('span'); text.textContent = option.value ? option.textContent : 'Todos los roles';
+        label.append(input, text); menu.append(label);
+      });
+      menu.addEventListener('click', event => event.stopPropagation());
+      control.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); closeRoleFilterMenus('', true); }
+        else if (event.key === 'ArrowDown' && event.target === trigger) {
+          event.preventDefault();
+          if (!menu.classList.contains('active')) window.toggleRoleFilterMenu(id, event);
+          menu.querySelector('input')?.focus();
+        }
+      });
+      control.addEventListener('focusout', event => { if (!control.contains(event.relatedTarget)) closeRoleFilterMenus(); });
+      control.append(trigger, menu); select.insertAdjacentElement('afterend', control);
+      select.hidden = true; select.setAttribute('aria-hidden', 'true');
+      select.addEventListener('change', () => updateRoleMultiselectUI(id));
+      updateRoleMultiselectUI(id);
+    });
+  }
+  window.addEventListener('click', () => closeRoleFilterMenus());
+  initRoleMultiselects();
   function activityMatchesSelectedActions(record, selectedActions = _selectedActivityActionFilters) {
     if (!selectedActions?.size) return true;
     const type = activityCategory(record);
@@ -3982,17 +4100,20 @@
     const endValue = document.getElementById('activityEndDate')?.value || '';
     const start = startValue ? new Date(startValue + 'T00:00:00').getTime() : 0;
     const end = endValue ? new Date(endValue + 'T23:59:59.999').getTime() : 0;
+    const roles = getSelectedRoleValues('activityRole');
     return {
       startValue, endValue, start, end,
       type: normaliseActivityText(document.getElementById('activityType')?.value || ''),
-      role: normaliseActivityText(document.getElementById('activityRole')?.value || ''),
+      role: roles.length === 1 ? roles[0] : '', roles,
       plaza: normaliseActivityText(document.getElementById('activityPlaza')?.value || ''),
       userSearch: document.getElementById('activityUser')?.value || '',
       actions: new Set(_selectedActivityActionFilters),
     };
   }
   function activityFilterSignature(criteria) {
-    return JSON.stringify({ ...criteria, actions: Array.from(criteria.actions || []).sort() });
+    const roles = Array.from(new Set(Array.from(criteria.roles || (criteria.role ? [criteria.role] : []))
+      .map(role => String(role || '').trim().toUpperCase()).filter(Boolean))).sort();
+    return JSON.stringify({ ...criteria, role: roles.length === 1 ? roles[0] : '', roles, actions: Array.from(criteria.actions || []).sort() });
   }
   function activityMatchesCriteria(record, criteria) {
     const recordType = activityCategory(record);
@@ -4003,7 +4124,7 @@
       : Number(activityCreatedTimestamp(record) || 0);
     return movementAt >= criteria.start && movementAt <= criteria.end
       && (!criteria.type || recordType === criteria.type)
-      && (!criteria.role || recordRole === criteria.role)
+      && matchesSelectedRoles(recordRole, criteria.roles || (criteria.role ? [criteria.role] : []))
       && (!criteria.plaza || recordPlaza === criteria.plaza)
       && activityMatchesSelectedActions(record, criteria.actions)
       && matchesActivityUser(record, criteria.userSearch);
@@ -4620,7 +4741,7 @@
       if (!isInManagerActivityScope(value)) return [];
     }
     if (criteria?.plaza) { await readPresent(['plaza']); if (normaliseActivityText(value.plaza) !== criteria.plaza) return []; }
-    if (criteria?.role) { await readPresent(['rol']); if (normaliseActivityText(value.rol) !== criteria.role) return []; }
+    if (criteria?.roles?.length || criteria?.role) { await readPresent(['rol']); if (!matchesSelectedRoles(normaliseActivityText(value.rol), criteria.roles || [criteria.role])) return []; }
     // Fechas antes de nombres, enlaces o texto. El push key conserva su contrato actual.
     const isPush = /^[A-Za-z0-9_-]{20}$/.test(recordId);
     const dateValue = () => isPush ? value : { ...value, id: undefined };
@@ -5402,6 +5523,8 @@
       const element = document.getElementById(id);
       if (element) element.value = '';
     });
+    updateRoleMultiselectUI('activityRole');
+    closeRoleFilterMenus();
     _selectedActivityActionFilters.clear();
     renderActivityActionFilterOptions();
     updateActivityActionFilterLabel();
@@ -7268,7 +7391,7 @@
     return captured !== null && captured >= criteria.start && captured <= criteria.end
       && isInManagerActivityScope(record)
       && (!criteria.type || activityCategory(record) === criteria.type)
-      && (!criteria.role || normaliseActivityText(record.rol) === criteria.role)
+      && matchesSelectedRoles(normaliseActivityText(record.rol), criteria.roles || (criteria.role ? [criteria.role] : []))
       && (!criteria.plaza || normaliseActivityText(record.plaza) === criteria.plaza)
       && activityMatchesSelectedActions(record, criteria.actions)
       && activityRoutesMatchesUser(record, criteria.userSearch);
@@ -8559,7 +8682,7 @@
     // Aplicar mismo filtro de usuario que la búsqueda actual
     const buscar = document.getElementById('filtroUsuario').value.toLowerCase();
     const terminos = buscar ? buscar.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) : [];
-    const filtroRol = document.getElementById('filtroRol').value.toUpperCase();
+    const filtroRoles = getSelectedRoleValues('filtroRol');
     const filtroPlz = branchKey(document.getElementById('filtroPlaza').value);
 
     let vSnap;
@@ -8579,7 +8702,7 @@
       const userPlaza = branchKey(user.plaza);
       const coincide = terminos.length === 0 || terminos.some(t => nombre.includes(t) || correo.includes(t));
       if (!coincide) return;
-      if (filtroRol && userRol !== filtroRol) return;
+      if (!matchesSelectedRoles(userRol, filtroRoles)) return;
       if (filtroPlz && userPlaza !== filtroPlz) return;
       viajes.push({ id: c.key, uid: v.user_uid, nombre: user.nombre_completo || v.user_uid, plaza: user.plaza || v.plaza, ts: v.timestamp_inicio });
     });
@@ -9831,7 +9954,7 @@
     // Tipo/estado/rango pertenecen a la tabla; disponibilidad incluye ambos
     // tipos aprobados sin que una consulta anterior oculte sus salidas.
     if (includeTableType && val('vpTipo') && sol._tipo !== val('vpTipo')) return false;
-    if (val('vpRol') && String(sol.rol || '').trim().toUpperCase() !== val('vpRol').toUpperCase()) return false;
+    if (!matchesSelectedRoles(sol.rol, getSelectedRoleValues('vpRol'))) return false;
     if (val('vpPlaza') && branchKey(sol.plaza) !== branchKey(val('vpPlaza'))) return false;
     return vpCoincideUsuarioFlexible(val('vpUsuario'), sol.nombre_solicitante || sol.nombre, sol.user_email || sol.correo);
   }
@@ -10028,7 +10151,7 @@
     container.innerHTML = '<div style="text-align:center;padding:40px;color:#7A8C7A">⏳ Buscando...</div>';
     const tipo    = document.getElementById('vpTipo').value;
     const estado  = document.getElementById('vpEstado').value;
-    const rol     = document.getElementById('vpRol').value.toUpperCase();
+    const roles   = getSelectedRoleValues('vpRol');
     const plaza   = branchKey(document.getElementById('vpPlaza').value);
     const buscar  = document.getElementById('vpUsuario').value;
     const fechaIni = document.getElementById('vpFechaIni').value;
@@ -10056,7 +10179,7 @@
             const estadoVac = vacGetEstado(s);
             if (estado && estado.startsWith('vac_') && estadoVac !== estado.replace('vac_','')) return;
             if (estado && estado.startsWith('perm_')) return;
-            if (rol   && (s.rol  ||'').toUpperCase() !== rol)   return;
+            if (!matchesSelectedRoles(s.rol, roles)) return;
             if (plaza && branchKey(s.plaza) !== plaza) return;
             if (!coincideUsuario(s.nombre_solicitante, s.user_email)) return;
             if (!coincideFecha(s.timestamp_creacion || 0)) return;
@@ -10080,7 +10203,7 @@
             const estadoPerm = vpAvailabilityEstadoKey(s);
             if (estado && estado.startsWith('perm_') && estadoPerm !== estado.replace('perm_','')) return;
             if (estado && estado.startsWith('vac_')) return;
-            if (rol   && (s.rol  ||'').toUpperCase() !== rol)   return;
+            if (!matchesSelectedRoles(s.rol, roles)) return;
             if (plaza && branchKey(s.plaza) !== plaza) return;
             if (!coincideUsuario(s.nombre_solicitante || s.nombre, s.correo || s.user_email)) return;
             // Permisos usan 'timestamp' (no 'timestamp_creacion')

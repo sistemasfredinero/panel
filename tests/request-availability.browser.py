@@ -61,6 +61,8 @@ DEPENDENCIES = [
     'vpPuedeEditarVacacion', 'vpPuedeEliminarSolicitud',
     'vpVacacionCleonEstaFinalizada', 'vpPuedeResponderVacacionCleon',
     'alfredoCanManageVacation',
+    'getSelectedRoleValues', 'matchesSelectedRoles', 'updateRoleMultiselectUI',
+    'closeRoleFilterMenus', 'initRoleMultiselects',
 ]
 hook_start = HTML.index('  // Eventos locales: no listener RTDB')
 hook_end = HTML.index('  function vpIsAlfredo()', hook_start)
@@ -180,6 +182,8 @@ SCRIPT = '\n\n'.join([
     constant('SUPPORT_WORKER_UID'), constant('VP_SOPORTE_EMAIL'), constant('VP_CLEON_EMAIL'),
     constant('VAC_ESTADO_CFG', True), constant('PERM_ESTADO_CFG', True),
     *(function(name) for name in dict.fromkeys(HELPERS + DEPENDENCIES)),
+    action('toggleRoleFilterMenu'), action('setRoleFilterSelection'), action('clearRoleFilterSelection'),
+    "initRoleMultiselects(); window.addEventListener('click', () => closeRoleFilterMenus());",
     action('vpAvailabilityRefresh'), action('vpAvailabilityLoad'), action('vpAvailabilityInvalidate'), action('renderVacPerm'), HOOKS, FIXTURES,
 ])
 
@@ -344,10 +348,14 @@ def test_viewport(browser, width):
         table_text = page.locator('#vacPermTableContainer tbody').inner_text()
         check('Permiso' in table_text and 'Vacaciones' not in table_text,
               'La tabla no conservó el filtro Permisos')
-        page.locator('#vpRol').select_option('GESTOR')
+        page.locator('#vpRolTrigger').click()
+        page.locator('#vpRolMenu input[value="GESTOR"]').check()
+        page.locator('#vpRolTrigger').click()
         assert_groups(page, [['Ángela Vacaciones En Curso'], ['Juana Vacaciones Regreso Hoy'],
                              ['Carla Vacaciones Futuras Aprobadas']])
-        page.locator('#vpRol').select_option('')
+        page.locator('#vpRolTrigger').click()
+        page.locator('#vpRolMenu').get_by_role('button', name='Limpiar').click()
+        page.locator('#vpRolTrigger').click()
         page.locator('#vpTipo').select_option('')
         page.locator('#vpUsuario').fill('lucia permiso')
         assert_groups(page, [['Lucía Permiso Parcial Activo'], ['Lucía Permiso Parcial Activo'], []])

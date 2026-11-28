@@ -15,6 +15,7 @@ const TYPES = ['GENERAL', 'COBRANZA', 'PROSPECCION'];
 const DAY = '2026-11-06';
 const BASE = new Date(`${DAY}T10:00:00`).getTime();
 const FUNCTION_NAMES = [
+  'getSelectedRoleValues', 'matchesSelectedRoles',
   'normaliseActivityText', 'activityCategory', 'activityCategoryLabel',
   'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp',
   'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions',

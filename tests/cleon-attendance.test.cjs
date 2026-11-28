@@ -63,7 +63,7 @@ function harness(data = fixtures()) {
     },
     Chart: class { constructor(element, config) { charts[element.id] = plain(config); } destroy() {} },
   });
-  const functions = ['activityText', 'normaliseActivityText', 'branchKey', 'privacyIsSupport', 'panelRole', 'panelIsActivityOnlyUser', 'panelCanOpenModule', 'applyPanelRoleAccess', 'resetPanelSessionProfile', 'loadPanelSessionProfile', 'loadData', 'filterAndRender', 'renderStats', 'renderCards', 'renderCharts', 'renderOutsideBranchReport', 'renderTripRoutesReport', 'distanceInMeters', 'validCoordinates', 'formatRecordDateTime', 'escapeMapHtml', 'fmtHour', 'formatDate', 'calcPuntualidadTexto', 'puntualidadChip', 'csvQ'];
+  const functions = ['getSelectedRoleValues', 'matchesSelectedRoles', 'activityText', 'normaliseActivityText', 'branchKey', 'privacyIsSupport', 'panelRole', 'panelIsActivityOnlyUser', 'panelCanOpenModule', 'applyPanelRoleAccess', 'resetPanelSessionProfile', 'loadPanelSessionProfile', 'loadData', 'filterAndRender', 'renderStats', 'renderCards', 'renderCharts', 'renderOutsideBranchReport', 'renderTripRoutesReport', 'distanceInMeters', 'validCoordinates', 'formatRecordDateTime', 'escapeMapHtml', 'fmtHour', 'formatDate', 'calcPuntualidadTexto', 'puntualidadChip', 'csvQ'];
   const declarations = [html.match(/^  const PANEL_ACTIVITY_ONLY_ROLES = [^\n]+;/m)[0], html.match(/^  const PANEL_PLAZAS = [^\n]+;/m)[0], html.match(/^  const BRANCH_CENTERS = Object.freeze\([\s\S]*?^  \}\);/m)[0], html.match(/^  const OUTSIDE_BRANCH_RADIUS_METERS = [^\n]+;/m)[0], 'let allRecords=[], usersMap={}, _panelProfile={rol:"ADMINISTRATIVO"}; let chartLinea=null, chartSucursal=null, chartKm=null, _tripsCache=null; const PANEL_SESSION_PROFILE_TTL_MS=300000; let _panelSessionProfileCache=null, _panelSessionProfileGeneration=0;'];
   vm.runInContext([...declarations, ...functions.map(fn),
     block('  // ── Alertas / Inconsistencias', '  // ── Descarga masiva de fotos'),
@@ -111,10 +111,10 @@ test('búsqueda de correo insensible a mayúsculas no amplía usuarios ni lectur
   assert.equal(h.window.__filteredRecords.length, 5); assert.deepEqual(h.forbidden, []);
 });
 
-test('rol/plaza ADMINISTRATIVO funcionan; plaza normaliza espacios pero rol de fila no trim/alias', async () => {
+test('rol/plaza ADMINISTRATIVO funcionan y normalizan espacios sin ampliar permisos', async () => {
   const data = fixtures(); data.users.rh.plaza = ' administrátivo ';
   const h = harness(data); h.node('filtroRol').value = 'ADMINISTRATIVO'; h.node('filtroPlaza').value = 'ADMINISTRATIVO'; await h.run(); assert.equal(h.window.__filteredRecords.length, 5);
-  const odd = fixtures(); odd.users.rh.rol = ' ADMINISTRATIVO '; const g = harness(odd); g.node('filtroRol').value = 'ADMINISTRATIVO'; await g.run(); assert.equal(g.window.__filteredRecords.length, 0, 'limitación real, no perfil supuesto');
+  const odd = fixtures(); odd.users.rh.rol = ' ADMINISTRATIVO '; const g = harness(odd); g.node('filtroRol').value = 'ADMINISTRATIVO'; await g.run(); assert.equal(g.window.__filteredRecords.length, 5, 'la selección múltiple normaliza espacios de rol');
   g.node('filtroRol').value = ''; await g.api.filterAndRender(); assert.equal(g.window.__filteredRecords.length, 5);
 });
 

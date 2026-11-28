@@ -17,7 +17,7 @@ const fn = name => {
   return match[0];
 };
 const plazas = html.match(/^  const PANEL_PLAZAS = [^\n]+;/m)[0];
-const helpers = ['activityText', 'normaliseActivityText', 'branchKey'].map(fn).join('\n');
+const helpers = ['getSelectedRoleValues', 'matchesSelectedRoles', 'activityText', 'normaliseActivityText', 'branchKey'].map(fn).join('\n');
 const plain = value => JSON.parse(JSON.stringify(value));
 const fixedNow = new Date(2026, 10, 10, 0, 15).getTime();
 class LocalDate extends Date {
