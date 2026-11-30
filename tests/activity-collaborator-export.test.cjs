@@ -13,7 +13,7 @@ const { Blob } = require('node:buffer');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const XLSX_LOCAL = '/home/ubuntu/panel-colaboradores-20261128/xlsx.full.min.js';
 const START = '2026-11-01', END = '2026-11-28';
-const HEADERS = ['Nombre', 'General', 'Cobranza', 'Prospección', 'Total'];
+const HEADERS = ['Plaza', 'Nombre', 'Rol', 'General', 'Cobranza', 'Prospección', 'Total'];
 const plain = value => JSON.parse(JSON.stringify(value));
 const stateJSON = value => JSON.stringify(value, (_key, item) =>
   Object.prototype.toString.call(item) === '[object Set]' ? { set: Array.from(item) } : item);
@@ -52,7 +52,7 @@ function mockXLSX() {
       rows.forEach((row, r) => row.forEach((value, c) => {
         if (value !== null && value !== undefined) sheet[cellName(r, c)] = { v: value, t: typeof value === 'number' ? 'n' : 's' };
       }));
-      sheet['!ref'] = `A1:E${rows.length}`;
+      sheet['!ref'] = `A1:G${rows.length}`;
       return sheet;
     },
     book_new: () => ({ sheets: [] }),
@@ -147,24 +147,27 @@ const NAMES = {
   unicode: '李雷 · Ñandú <Equipo> & Ana',
 };
 const EXPECTED = [
-  ['maria', 2, 1, 1], ['sameA', 0, 2, 1], ['sameB', 1, 0, 0], ['equal', 0, 0, 2],
-  ['plus', 0, 1, 0], ['minus', 1, 0, 0], ['at', 0, 0, 1], ['unicode', 1, 0, 0],
-].map(([uid, general, cobranza, prospeccion]) => ({ uid, name: NAMES[uid], general, cobranza, prospeccion, total: general + cobranza + prospeccion }));
+  ['maria', 'TAMPICO', 'GESTOR', 2, 1, 1], ['sameA', 'VALLES', 'LIDER A', 0, 2, 1],
+  ['sameB', 'MADERO', 'LIDER B', 1, 0, 0], ['equal', 'PAPANTLA', 'ADMINISTRATIVO', 0, 0, 2],
+  ['plus', 'TAMPICO', 'LIDER B', 0, 1, 0], ['minus', 'VALLES', 'GESTOR', 1, 0, 0],
+  ['at', 'MADERO', 'LIDER A', 0, 0, 1], ['unicode', 'XALAPA', 'ADMINISTRATIVO', 1, 0, 0],
+].map(([uid, plaza, role, general, cobranza, prospeccion]) => ({ uid, plaza, name: NAMES[uid], role,
+  general, cobranza, prospeccion, total: general + cobranza + prospeccion }));
 function fixture() {
   const records = [];
   // Orden deliberadamente distinto del orden de volumen de la gráfica.
   for (const stat of [...EXPECTED].reverse()) {
     for (const [type, key] of [['GENERAL', 'general'], ['COBRANZA', 'cobranza'], ['PROSPECCION', 'prospeccion']]) {
       for (let i = 0; i < stat[key]; i++) records.push({ id: `offline-${records.length}`, uid: stat.uid,
-        nombre_usuario: stat.name, tipo: type, rol: 'GESTOR', plaza: 'TAMPICO',
+        nombre_usuario: stat.name, tipo: type, rol: stat.role, plaza: stat.plaza,
         created_at: new Date('2026-11-15T12:00:00').getTime(), private_payload: { photos: 'NO_EXPORTAR' } });
     }
   }
   return records;
 }
-function row(stat) { return [stat.name, stat.general, stat.cobranza, stat.prospeccion, stat.total]; }
+function row(stat) { return [stat.plaza, stat.name, stat.role, stat.general, stat.cobranza, stat.prospeccion, stat.total]; }
 function expectedTotal(stats = EXPECTED) {
-  return ['TOTAL', ...['general', 'cobranza', 'prospeccion', 'total'].map(key => stats.reduce((sum, stat) => sum + stat[key], 0))];
+  return ['TOTAL', '', '', ...['general', 'cobranza', 'prospeccion', 'total'].map(key => stats.reduce((sum, stat) => sum + stat[key], 0))];
 }
 function assertNoIO(h) { assert.deepEqual(h.io, [], 'Exportar nunca consulta datos, identidades, rangos ni escribe Firebase'); }
 function assertDenied(h) {
@@ -184,7 +187,7 @@ test('snapshot real: sólo sourceRecords graficados, un stat por UID y mismo ord
   assert.deepEqual(plain(snapshot.collaborators), plain(chart));
   assert.equal(snapshot.collaborators.length, EXPECTED.length);
   const expected = [...EXPECTED].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  assert.deepEqual(plain(chart).map(stat => ({ uid: stat.uid, name: stat.name, general: stat.general, cobranza: stat.cobranza,
+  assert.deepEqual(plain(chart).map(stat => ({ uid: stat.uid, plaza: stat.plaza, name: stat.name, role: stat.role, general: stat.general, cobranza: stat.cobranza,
     prospeccion: stat.prospeccion, total: stat.total })), expected);
   assert.equal(snapshot.collaborators.filter(stat => stat.name === NAMES.sameA).length, 2, 'Nombres iguales no se deduplican');
   assert.equal(stateJSON(snapshot).includes('SENTINEL'), false); assert.equal(stateJSON(snapshot).includes('NO_EXPORTAR'), false);
@@ -193,10 +196,11 @@ test('snapshot real: sólo sourceRecords graficados, un stat por UID y mismo ord
   assert.equal(snapshot.criteria.startValue, START); assert.equal(snapshot.criteria.endValue, END);
   const report = h.worksheet();
   assert.deepEqual(report.worksheet.rows.slice(5, -1), plain(chart).map(row), 'Exportar conserva el mismo orden que la gráfica');
+  assert.deepEqual(report.worksheet.rows.slice(5, -1), expected.map(row), 'Plaza y rol corresponden al UID, incluso con nombres repetidos');
   assert.deepEqual(report.worksheet.rows.at(-1), expectedTotal()); assertNoIO(h);
 });
 
-test('worksheet real: cinco columnas exactas, cantidades enteras/ceros, TOTAL, merges y autofiltro excluyendo TOTAL', () => {
+test('worksheet real: siete columnas exactas, cantidades enteras/ceros, TOTAL, merges y autofiltro excluyendo TOTAL', () => {
   const h = harness(); h.render(fixture());
   const report = h.worksheet(), sheet = report.worksheet;
   assert.equal(report.fileName, `Actividad_por_colaborador_${START}_${END}.xlsx`);
@@ -207,17 +211,15 @@ test('worksheet real: cinco columnas exactas, cantidades enteras/ceros, TOTAL, m
   assert.deepEqual(sheet.rows[4], HEADERS);
   assert.equal(sheet.rows.length, 6 + EXPECTED.length, 'Encabezados, una fila por UID y una fila TOTAL');
   for (const dataRow of sheet.rows.slice(5)) {
-    assert.equal(dataRow.length, 5); assert.equal(typeof dataRow[0], 'string');
-    for (const count of dataRow.slice(1)) { assert.equal(typeof count, 'number'); assert.ok(Number.isInteger(count)); assert.ok(count >= 0); }
-    assert.equal(dataRow[4], dataRow[1] + dataRow[2] + dataRow[3]);
+    assert.equal(dataRow.length, 7); assert.ok(dataRow.slice(0, 3).every(value => typeof value === 'string'));
+    for (const count of dataRow.slice(3)) { assert.equal(typeof count, 'number'); assert.ok(Number.isInteger(count)); assert.ok(count >= 0); }
+    assert.equal(dataRow[6], dataRow[3] + dataRow[4] + dataRow[5]);
   }
-  assert.ok(sheet.rows.slice(5, -1).some(dataRow => dataRow.slice(1, 4).includes(0)), 'Categorías ausentes tienen 0 numérico');
+  assert.ok(sheet.rows.slice(5, -1).some(dataRow => dataRow.slice(3, 6).includes(0)), 'Categorías ausentes tienen 0 numérico');
   assert.deepEqual(sheet.rows.at(-1), expectedTotal());
-  assert.deepEqual(plain(sheet['!autofilter']), { ref: `A5:E${5 + EXPECTED.length}` });
-  assert.deepEqual(plain(sheet['!merges']).slice(0, 3), [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: 4 } })));
-  assert.equal(sheet['!cols'].length, 5);
-  assert.ok(sheet['!cols'][0].wch >= 40 && sheet['!cols'][0].wch <= 56);
-  assert.ok(sheet['!cols'].slice(1).every(column => column.wch >= 12 && column.wch <= 20));
+  assert.deepEqual(plain(sheet['!autofilter']), { ref: `A5:G${5 + EXPECTED.length}` });
+  assert.deepEqual(plain(sheet['!merges']).slice(0, 3), [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: 6 } })));
+  assert.deepEqual(plain(sheet['!cols']).map(column => column.wch), [20, 48, 24, 16, 16, 16, 16]);
   for (const name of Object.values(NAMES)) {
     const cell = Object.values(sheet).find(value => value && value.v === name);
     assert.ok(cell, `Nombre preservado sin escapes HTML ni prefijos agregados: ${name}`);
@@ -302,7 +304,7 @@ test('carga gráfica en curso/fallida invalida snapshot anterior; éxito posteri
   h.context.loadActivityRangeAnalysisData = async () => [fixture()[0]];
   await h.context.window.loadActivityGraphics();
   assert.equal(h.snapshot().collaborators.length, 1);
-  assert.deepEqual(h.worksheet().worksheet.rows.at(-1), ['TOTAL', 1, 0, 0, 1]); assertNoIO(h);
+  assert.deepEqual(h.worksheet().worksheet.rows.at(-1), ['TOTAL', '', '', 1, 0, 0, 1]); assertNoIO(h);
 });
 
 test('búsqueda nueva invalida export al comenzar, incluso antes de recibir datos', async () => {
@@ -345,13 +347,13 @@ test('SheetJS REAL local: roundtrip XLSX en memoria preserva cadenas, números, 
       assert.deepEqual(rows[4], HEADERS);
       assert.deepEqual(rows.slice(5, -1), plain(h.snapshot().collaborators).map(row));
       assert.deepEqual(rows.at(-1), expectedTotal());
-      assert.deepEqual(sheet['!autofilter'], { ref: `A5:E${5 + EXPECTED.length}` });
-      assert.deepEqual(sheet['!merges'].slice(0, 3), [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: 4 } })));
+      assert.deepEqual(sheet['!autofilter'], { ref: `A5:G${5 + EXPECTED.length}` });
+      assert.deepEqual(sheet['!merges'].slice(0, 3), [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: 6 } })));
       for (let r = 5; r < rows.length; r++) {
-        for (let c = 0; c < 5; c++) {
-          const cell = sheet[cellName(r, c)]; assert.equal(cell.t, c === 0 ? 's' : 'n');
+        for (let c = 0; c < 7; c++) {
+          const cell = sheet[cellName(r, c)]; assert.equal(cell.t, c < 3 ? 's' : 'n');
           assert.equal(Object.hasOwn(cell, 'f'), false);
-          if (c !== 0) assert.ok(Number.isInteger(cell.v));
+          if (c >= 3) assert.ok(Number.isInteger(cell.v));
         }
       }
     }

@@ -6068,15 +6068,15 @@
       [`Periodo: ${criteria.startValue || 'Sin fecha inicial'} a ${criteria.endValue || 'Sin fecha final'}`],
       [`${collaborators.length} colaborador(es). Mismos conteos de la gráfica; sin consultas adicionales.`],
       [],
-      ['Nombre', 'General', 'Cobranza', 'Prospección', 'Total'],
-      ...collaborators.map(person => [String(person.name || 'Usuario sin nombre'), Number(person.general || 0), Number(person.cobranza || 0), Number(person.prospeccion || 0), Number(person.total || 0)]),
-      ['TOTAL', ...['general', 'cobranza', 'prospeccion', 'total'].map(key => collaborators.reduce((sum, person) => sum + Number(person[key] || 0), 0))],
+      ['Plaza', 'Nombre', 'Rol', 'General', 'Cobranza', 'Prospección', 'Total'],
+      ...collaborators.map(person => [String(person.plaza || 'Sin plaza'), String(person.name || 'Usuario sin nombre'), String(person.role || 'Sin rol'), Number(person.general || 0), Number(person.cobranza || 0), Number(person.prospeccion || 0), Number(person.total || 0)]),
+      ['TOTAL', '', '', ...['general', 'cobranza', 'prospeccion', 'total'].map(key => collaborators.reduce((sum, person) => sum + Number(person[key] || 0), 0))],
     ];
     const worksheet = XLSX.utils.aoa_to_sheet(rows);
-    worksheet['!merges'] = [0, 1, 2].map(row => ({ s: { r: row, c: 0 }, e: { r: row, c: 4 } }));
-    worksheet['!cols'] = [{ wch: 48 }, ...Array.from({ length: 4 }, () => ({ wch: 16 }))];
+    worksheet['!merges'] = [0, 1, 2].map(row => ({ s: { r: row, c: 0 }, e: { r: row, c: 6 } }));
+    worksheet['!cols'] = [{ wch: 20 }, { wch: 48 }, { wch: 24 }, ...Array.from({ length: 4 }, () => ({ wch: 16 }))];
     worksheet['!rows'] = [{ hpt: 25 }, { hpt: 22 }, { hpt: 22 }, { hpt: 8 }, { hpt: 22 }];
-    worksheet['!autofilter'] = { ref: `A5:E${5 + collaborators.length}` };
+    worksheet['!autofilter'] = { ref: `A5:G${5 + collaborators.length}` };
     return { worksheet, fileName: `Actividad_por_colaborador_${criteria.startValue || 'inicio'}_${criteria.endValue || 'fin'}.xlsx` };
   }
   window.downloadActivityCollaboratorsExcel = function() {

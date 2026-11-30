@@ -89,15 +89,15 @@ with sync_playwright() as p:
         download.save_as(output)
         book = load_workbook(output, data_only=False)
         sheet = book['Por colaborador']
-        check([sheet.cell(5,c).value for c in range(1,6)]==['Nombre','General','Cobranza','Prospección','Total'],'cinco columnas solicitadas')
+        check([sheet.cell(5,c).value for c in range(1,8)]==['Plaza','Nombre','Rol','General','Cobranza','Prospección','Total'],'siete columnas solicitadas')
         for index,person in enumerate(snapshot['collaborators'],start=6):
-            check([sheet.cell(index,c).value for c in range(1,6)]==[person['name'],person['general'],person['cobranza'],person['prospeccion'],person['total']],'fila coincide con barra')
-            check(sheet.cell(index,1).data_type=='s' and all(sheet.cell(index,c).data_type=='n' for c in range(2,6)),'nombre literal y cantidades numéricas')
+            check([sheet.cell(index,c).value for c in range(1,8)]==[person['plaza'],person['name'],person['role'],person['general'],person['cobranza'],person['prospeccion'],person['total']],'fila coincide con barra')
+            check(all(sheet.cell(index,c).data_type=='s' for c in range(1,4)) and all(sheet.cell(index,c).data_type=='n' for c in range(4,8)),'nombre literal y cantidades numéricas')
         last = 6+len(snapshot['collaborators'])
         check(sheet.cell(last,1).value=='TOTAL','fila final TOTAL')
-        for c,key in enumerate(['general','cobranza','prospeccion','total'],start=2):
+        for c,key in enumerate(['general','cobranza','prospeccion','total'],start=4):
             check(sheet.cell(last,c).value==sum(person[key] for person in snapshot['collaborators']),'total coincide')
-        check(sheet.auto_filter.ref=='A5:E24','filtro sólo encabezado y colaboradores')
+        check(sheet.auto_filter.ref=='A5:G24','filtro sólo encabezado y colaboradores')
         check('2026-11-03 a 2026-11-10' in sheet['A2'].value,'periodo del gráfico conservado')
         check(len(sheet.merged_cells.ranges)==3,'título y notas legibles')
         page.screenshot(path=str(OUT/f'grafica-{width}.png'),full_page=True)
