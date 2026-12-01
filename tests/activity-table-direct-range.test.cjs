@@ -20,6 +20,7 @@ function decl(name) {
   assert.ok(match, name); return match[0];
 }
 const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityAnalysisPreview', 'activityRecordPath', 'loadActivityTextPage', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles', 'consolidateActivityExportProspects', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'buildActivityDisplayItems', 'cancelActivityDirectLoad', 'resetActivityDirectCache', 'activityDirectReadPlazas', 'activityDirectProjectSummary', 'activityDirectUpdateStatus', 'activityGetDirectEntry', 'activityDirectScanRound', 'activityEnsureDirectRecords', 'activityDirectConsolidateRecords', 'activityRoutesSdkRead'];
+NAMES.push('activityReadDisplayRootIdentity', 'activityResolveDirectDisplayAuthors');
 NAMES.push('estimateDataUsageBytes');
 NAMES.push('loadActivityRangeAnalysisData');
 const STATES = ['ACTIVITY_RESULTS_PAGE_SIZE', 'FIREBASE_PUSH_ID_CHARS', 'PANEL_PLAZAS', 'TAMPICO_MADERO_MANAGER_EMAIL', 'ACTIVITY_QUERY_TTL_MS', 'ACTIVITY_SUMMARY_FIELDS', 'ACTIVITY_DIRECT_COVERAGE_MESSAGE', 'ACTIVITY_DIRECT_FIELDS', '_activityDirectEntries', '_activityDirectGeneration', '_activityQueryEntries', '_activityMetadataCache', '_activityQueryGeneration', '_activityQueryContext', '_activityLightReads', '_activityLightWaiters', '_activitySearchRun', '_activityUserDirectory', '_activityPageSession', '_activityAnalysisData', '_activityAnalysisSignature', '_activityAnalysisLoading', '_activityDetailCache', '_activitiesData', '_activitiesFiltered', '_activitiesVisibleCount'];
@@ -85,7 +86,15 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
     query: (route, ...constraints) => ({ route, constraints }), orderByKey: () => ({ type: 'key' }), startAt: value => ({ type: 'start', value }), endAt: value => ({ type: 'end', value }), limitToLast: count => ({ type: 'last', count }),
     recordPanelDataUsage: (name, data) => usage.push({ name, data: plain(data) }), alert: message => alerts.push(message), resetActivityLocationCache() {}, renderActivityRoutesReport() {},
     updateActivityActionFilterLabel() {}, renderActivityActionFilterOptions() {},
-    get: allowResponseReads ? async route => { assert.match(route, /^gestor_activities\/[A-Za-z0-9_-]{20}\/(se_atiende_a|visitado_a|persona_atendida|motivo|comentarios)$/); reads.push({ route }); return snapshot(route.split('/').reduce((value, key) => value?.[key], store)); } : refuse('get'),
+    get: async route => {
+      const authorLeaf = /^gestor_activities\/[A-Za-z0-9_-]{20}\/(plaza|uid|user_uid|nombre_usuario|correo_usuario|rol|tipo|gestion_realizada|expediente_prospeccion_id|prospecto_raiz_id|seguimiento_de|es_expediente_prospeccion|promesa_pago_id|recepcion_pago_id|origen_pago_id)$/;
+      const responseLeaf = /^gestor_activities\/[A-Za-z0-9_-]{20}\/(se_atiende_a|visitado_a|persona_atendida|motivo|comentarios)$/;
+      assert.ok(authorLeaf.test(route) || allowResponseReads && responseLeaf.test(route), `Lectura prohibida ${route}`);
+      reads.push({ route, author: authorLeaf.test(route) });
+      if (beforeRead) await beforeRead({ route }, { node, auth });
+      if (deny?.(route)) throw Error('PERMISSION_DENIED');
+      return snapshot(route.split('/').reduce((value, key) => value?.[key], store));
+    },
     set: refuse('set'), update: refuse('update'), remove: refuse('remove'), setInterval: refuse('setInterval'), hydrateActivityDisplayMetadata: refuse('hydrateActivityDisplayMetadata'), activityGetLightEntry: refuse('activityGetLightEntry'), activityEnsureLightRecords: refuse('activityEnsureLightRecords'),
   });
   const eventsCode = html.slice(html.indexOf("  document.addEventListener?.('input', event => {", html.indexOf('const ACTIVITY_DIRECT_COVERAGE_MESSAGE')), html.indexOf('  async function activityDirectReadPlazas'));
@@ -111,7 +120,8 @@ function fixture(h, count, { plaza = 'CHIHUAHUA', at = BASE, same = false, overr
   return rows;
 }
 const indexReads = h => h.reads.filter(r => r.constraints).length;
-const canonicalReads = h => h.reads.filter(r => !r.constraints).length;
+const canonicalReads = h => h.reads.filter(r => !r.constraints && !r.author).length;
+const authorReads = h => h.reads.filter(r => r.author).length;
 const dataIds = h => Array.from(h.api.data(), r => r.id);
 async function drain(h, max = 20) {
   let clicks = 0;
@@ -313,21 +323,23 @@ test('PROS raíz capturada/seguimiento dentro rango no se omite por actualizado_
   assert.deepEqual(plain(h.store.gestor_activities), canonical); assert.equal(canonicalReads(h), 0);
 });
 
-test('raíz exterior: autor por confirmar conserva plaza, nunca atribuye seguidor; raíz local en siguiente página recomputa propietario', async () => {
+test('raíz aún no cargada o exterior: recupera creador por hojas sin atribuir seguidor ni añadirla al rango', async () => {
   const h = harness();
   const [root] = fixture(h, 1, { at: BASE, overrides: { tipo: 'PROSPECCION', uid: 'CREATOR', nombre_usuario: 'Creador', nombre_prospecto: 'Cliente', es_expediente_prospeccion: true } });
   fixture(h, 50, { at: BASE + 100, overrides: { tipo: 'PROSPECCION', uid: 'FOLLOWER', nombre_usuario: 'Seguidor', nombre_prospecto: 'Cliente', es_expediente_prospeccion: false, seguimiento_de: root.id } });
   await h.window.searchActivities();
   let [item] = h.api.buildActivityDisplayItems(h.api.data());
-  assert.match(item.owner.uid, /^pending-root:/); assert.equal(item.owner.name, 'Autor original por confirmar'); assert.equal(item.owner.plaza, 'CHIHUAHUA');
+  assert.equal(item.owner.uid, 'CREATOR'); assert.equal(item.owner.name, 'Creador'); assert.equal(item.owner.plaza, 'CHIHUAHUA');
   assert.equal(item.root_path, `gestor_activities/${root.id}`); assert.equal(canonicalReads(h), 0);
+  assert.equal(authorReads(h), 11); assert.equal(item.relatedRecords.length, 50);
   await h.window.loadMoreActivities();
   [item] = h.api.buildActivityDisplayItems(h.api.data()); assert.equal(item.owner.uid, 'CREATOR'); assert.equal(item.relatedRecords.length, 51);
-  assert.equal(canonicalReads(h), 0);
+  assert.equal(canonicalReads(h), 0); assert.equal(authorReads(h), 11);
   const outer = harness(); const [exterior] = fixture(outer, 1, { at: BASE - 86400000, overrides: { tipo: 'PROSPECCION', uid: 'CREATOR' } });
   fixture(outer, 1, { overrides: { tipo: 'PROSPECCION', seguimiento_de: exterior.id, nombre_usuario: 'Seguidor' } });
   await outer.window.searchActivities();
-  const [unknown] = outer.api.buildActivityDisplayItems(outer.api.data()); assert.equal(unknown.owner.name, 'Autor original por confirmar'); assert.equal(canonicalReads(outer), 0);
+  const [known] = outer.api.buildActivityDisplayItems(outer.api.data()); assert.equal(known.owner.uid, 'CREATOR'); assert.equal(canonicalReads(outer), 0);
+  assert.equal(authorReads(outer), 11); assert.equal(known.relatedRecords.length, 1);
 });
 
 test('UI vacía REAL: cobertura siempre visible, rango revisado nunca cero histórico definitivo', async () => {
@@ -353,7 +365,7 @@ test('seguimiento con enlace incompleto no convierte actor disponible en creador
   fixture(h, 1, { overrides: { tipo: 'PROSPECCION', es_expediente_prospeccion: false, uid: 'FOLLOWER', nombre_usuario: 'Seguidor', nombre_prospecto: 'Cliente' } });
   await h.window.searchActivities();
   const [item] = h.api.buildActivityDisplayItems(h.api.data());
-  assert.equal(item.owner.name, 'Autor original por confirmar'); assert.match(item.owner.uid, /^pending-root:/);
+  assert.equal(item.owner.name, ''); assert.equal(item.owner.uid, '');
   assert.equal(item.owner.plaza, 'CHIHUAHUA'); assert.equal(canonicalReads(h), 0);
 });
 

@@ -42,6 +42,14 @@ El extractor no hace lecturas ni valida permisos por sí solo. El caller de deta
 
 `activityReadDisplayRootIdentity(path, ensureActive)` lee `plaza` primero. Si es gerente y la plaza canónica está fuera del alcance, retorna `null` sin consultar identidad/evidencia. Las hojas permitidas son `uid`, `user_uid`, `nombre_usuario`, `correo_usuario`, `rol`, `tipo`, `gestion_realizada`, `expediente_prospeccion_id`, `prospecto_raiz_id`, `seguimiento_de`, `es_expediente_prospeccion`, `promesa_pago_id`, `recepcion_pago_id`, `origen_pago_id`, `origen_pago_tipo`, `tiene_evidencia` y `has_evidence`. Nunca descarga raíz completa, historial, fotos, firma, GPS o medios. Reutiliza `activityBoundedRead` (máximo seis lecturas globales), `_activityMetadataCache`, contexto UID/email/rol/plaza, TTL existente de cinco minutos e `invalidateActivityQueryCache`.
 
+### Tabla directa: autor original fuera del rango
+
+`activityResolveDirectDisplayAuthors(records, ensureActive)` se ejecuta después de consolidar las coincidencias de Buscar/Cargar más, antes de renderizar. Sólo resuelve tarjetas cuya proyección no identifica al creador; una raíz local con autor conocido no requiere descargas. Sigue únicamente las rutas explícitas, deduplica raíces compartidas y acota las cadenas a doce registros. No añade la raíz exterior a `records` ni a `relatedRecords`, no cambia fechas, responsable escalar, filtros, mapas, gráficas o exportaciones.
+
+El lector acepta modos `prospect` y `payment`, ambos con once hojas: plaza canónica primero, identidad y discriminadores/enlaces mínimos del flujo. No lee evidencia ni historia en estos modos. Reutiliza el TTL/contexto de metadatos y, cuando existe un detalle ya descargado en `_activityDetailCache`, proyecta sólo estos campos sin otra solicitud. Después de abrir el detalle de una prospección, se reagrupan únicamente sus tarjetas con esa identidad reutilizada.
+
+Si una raíz no existe, se deniega, está fuera del alcance o sus enlaces son incompletos/cíclicos, no se usa el autor del seguimiento como creador. Tampoco se crea un integrante ficticio ni se muestra “Autor original por confirmar”: las tarjetas permanecen accesibles en un aviso de revisión dentro de su plaza y no incrementan el número de integrantes.
+
 Se añadieron a `ACTIVITY_LIGHT_FIELDS` y a `activityPreview` los siete vínculos de pago y `origen_pago_tipo`. `activityPreview` también conserva enlaces raíz de prospecto y `has_evidence` booleano; `activityAnalysisPreview` mantiene esos campos y no convierte strings o números en evidencia.
 
 ## Compatibilidad de prospectos y CSV

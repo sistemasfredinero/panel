@@ -4293,10 +4293,27 @@
   window.activityDisplayPaymentLinks = activityDisplayPaymentLinks;
 
   /** Lectura dirigida de hojas: nunca expediente, historia, foto ni enumeración adicional de raíces. */
-  async function activityReadDisplayRootIdentity(path, ensureActive = () => {}) {
+  async function activityReadDisplayRootIdentity(path, ensureActive = () => {}, mode = 'all') {
     if (!/^gestor_activities\/(?:[^/.#$\[\]\x00-\x1f\x7f]+\/)?[^/.#$\[\]\x00-\x1f\x7f]+$/.test(path)) return null;
     const context = activityEnsureQueryContext();
-    const key = `${context}|display-root|${path}`;
+    const fields = mode === 'prospect'
+      ? ['uid', 'user_uid', 'nombre_usuario', 'correo_usuario', 'rol', 'tipo', 'expediente_prospeccion_id', 'prospecto_raiz_id', 'seguimiento_de', 'es_expediente_prospeccion']
+      : mode === 'payment'
+      ? ['uid', 'user_uid', 'nombre_usuario', 'correo_usuario', 'rol', 'tipo', 'gestion_realizada', 'promesa_pago_id', 'recepcion_pago_id', 'origen_pago_id']
+      : ['uid', 'user_uid', 'nombre_usuario', 'correo_usuario', 'rol', 'tipo', 'gestion_realizada', 'expediente_prospeccion_id', 'prospecto_raiz_id', 'seguimiento_de', 'es_expediente_prospeccion', 'promesa_pago_id', 'recepcion_pago_id', 'origen_pago_id', 'origen_pago_tipo', 'tiene_evidencia', 'has_evidence'];
+    ensureActive();
+    // Un detalle YA descargado basta: no otra consulta ni copiar historia/GPS/medios.
+    const detail = _activityDetailCache.get(path);
+    if (detail) {
+      if (!isInManagerActivityScope(detail)) return null;
+      const value = { id: path.split('/').pop(), _activity_path: path };
+      ['plaza', ...fields].forEach(field => {
+        const item = detail[field];
+        if (item !== null && item !== undefined && ['string', 'number', 'boolean'].includes(typeof item)) value[field] = item;
+      });
+      return value;
+    }
+    const key = `${context}|display-root${mode === 'all' ? '' : `-${mode}`}|${path}`;
     let cached = _activityMetadataCache.get(key);
     if (!cached || Date.now() - cached.at >= ACTIVITY_QUERY_TTL_MS) {
       const generation = _activityQueryGeneration;
@@ -4310,7 +4327,7 @@
         // La plaza canónica se verifica ANTES de cualquier identidad/enlace si es gerente.
         await readField('plaza');
         if (!isInManagerActivityScope(value)) return null;
-        await Promise.all(['uid', 'user_uid', 'nombre_usuario', 'correo_usuario', 'rol', 'tipo', 'gestion_realizada', 'expediente_prospeccion_id', 'prospecto_raiz_id', 'seguimiento_de', 'es_expediente_prospeccion', 'promesa_pago_id', 'recepcion_pago_id', 'origen_pago_id', 'origen_pago_tipo', 'tiene_evidencia', 'has_evidence'].map(readField));
+        await Promise.all(fields.map(readField));
         active();
         recordPanelDataUsage('PANEL_ACTIVITY_LIGHT_ROOT_IDENTITY', { records: 1, payload: value, scope: 'Autor original y enlaces explícitos; sin expediente ni medios' });
         return value;
@@ -4322,6 +4339,66 @@
     const result = await cached.promise;
     ensureActive();
     return result;
+  }
+
+  /** Sólo autores ausentes de tarjetas YA filtradas; nunca insertar la raíz fuera de rango. */
+  async function activityResolveDirectDisplayAuthors(records, ensureActive = () => {}) {
+    const context = activityEnsureQueryContext(), generation = _activityQueryGeneration;
+    const active = () => {
+      ensureActive();
+      if (context !== activityQueryContextKey() || generation !== _activityQueryGeneration) throw new Error('La sesión o la consulta cambió.');
+    };
+    const parentPath = record => {
+      const link = activityCategory(record) === 'PROSPECCION'
+        ? record.expediente_prospeccion_id || record.prospecto_raiz_id || record.seguimiento_de
+        : record.promesa_pago_id || (normaliseActivityText(record.gestion_realizada || record.gestion) === 'COMPROBACION DE PAGO' ? record.recepcion_pago_id || record.origen_pago_id : '');
+      const path = activityDisplayLinkedPath(record, link);
+      return path !== activityRecordPath(record) ? path : '';
+    };
+    const resolved = new Map();
+    await Promise.all(records.map(async record => {
+      const owner = record._display_owner;
+      if (!owner || owner.uid && !owner.uid.startsWith('pending-root:') && owner.name?.trim()) return;
+      const kind = activityCategory(record) === 'PROSPECCION' ? 'prospect' : 'payment';
+      const startPath = record._display_root_path;
+      if (!startPath) return;
+      const action = normaliseActivityText(record.gestion_realizada || record.gestion);
+      if (startPath === activityRecordPath(record) && !parentPath(record)
+        && (kind === 'prospect' && record.es_expediente_prospeccion === false
+          || kind === 'payment' && ['COMPROBACION DE PAGO', 'LLAMADA DE CONTROL', 'RENUENCIA DE PAGO'].includes(action))) return;
+      const key = `${kind}:${startPath}`;
+      if (!resolved.has(key)) resolved.set(key, (async () => {
+        let path = startPath;
+        const visited = new Set();
+        // Enlaces dirigidos acotados; ciclos o cadenas rotas no certifican un creador.
+        while (path && !visited.has(path) && visited.size < 12) {
+          visited.add(path);
+          const identity = await activityReadDisplayRootIdentity(path, active, kind);
+          active();
+          if (!identity || activityCategory(identity) !== (kind === 'prospect' ? 'PROSPECCION' : 'COBRANZA')) return null;
+          const next = parentPath(identity);
+          if (next) { path = next; continue; }
+          const action = normaliseActivityText(identity.gestion_realizada || identity.gestion);
+          if (kind === 'prospect' && identity.es_expediente_prospeccion === false
+            || kind === 'payment' && !['PROMESA DE PAGO', 'RECEPCION DE PAGO'].includes(action)) return null;
+          const uid = String(identity.uid || identity.user_uid || ''), name = String(identity.nombre_usuario || '').trim();
+          if (!uid || !name) return null;
+          return { _display_root_path: path, _display_root_id: path.split('/').pop(), _display_root_identity: identity,
+            _display_owner: { uid, name, email: String(identity.correo_usuario || ''), role: String(identity.rol || ''), plaza: String(identity.plaza || record.plaza || '') } };
+        }
+        return null;
+      })());
+      let metadata;
+      try { metadata = await resolved.get(key); }
+      catch (error) { active(); metadata = null; }
+      active();
+      if (metadata) {
+        activityCopyDisplayMetadata(metadata, record);
+        (record._display_related_records || []).forEach(stage => activityCopyDisplayMetadata(metadata, stage));
+      }
+    }));
+    active();
+    return records;
   }
 
   /** Anota sólo autor/raíz; las hojas fuera de rango NO entran en records ni relatedRecords. */
@@ -5186,8 +5263,8 @@
       }
       if (next && visited.has(next) && current) identity = null;
       activityCopyDisplayMetadata({ _display_root_path: path, _display_root_id: path.split('/').pop(), _display_root_identity: identity || null, _display_owner: identity
-        ? { uid: String(identity.uid || identity.user_uid || ''), name: String(identity.nombre_usuario || 'Autor original por confirmar'), email: String(identity.correo_usuario || ''), role: String(identity.rol || ''), plaza: String(identity.plaza || record.plaza || '') }
-        : { uid: `pending-root:${path}`, name: 'Autor original por confirmar', email: '', role: '', plaza: String(record.plaza || '') } }, record);
+        ? { uid: String(identity.uid || identity.user_uid || ''), name: String(identity.nombre_usuario || ''), email: String(identity.correo_usuario || ''), role: String(identity.rol || ''), plaza: String(identity.plaza || record.plaza || '') }
+        : { uid: '', name: '', email: '', role: '', plaza: String(record.plaza || '') } }, record);
     }
     return consolidateActivityExportProspects(local).map(record => {
       const related = record._display_related_records || [record];
@@ -6334,7 +6411,10 @@
       });
       const scopedRecords = [];
       rawRecords.forEach(record => { if (isInManagerActivityScope(record)) scopedRecords.push(record); });
-      _activitiesData = activityDirectConsolidateRecords(scopedRecords).filter(record => activityMatchesCriteria(record, criteria));
+      const displayRecords = activityDirectConsolidateRecords(scopedRecords).filter(record => activityMatchesCriteria(record, criteria));
+      await activityResolveDirectDisplayAuthors(displayRecords, active);
+      active();
+      _activitiesData = displayRecords;
       _activitiesVisibleCount = ACTIVITY_RESULTS_PAGE_SIZE;
       window.renderActivities();
       return true;
@@ -6614,21 +6694,24 @@
       _activityBoardItems.set(String(item.key), item);
       const owner = item.owner || {};
       const plaza = normaliseActivityText(owner.plaza || item.record.plaza) || 'SIN PLAZA';
-      const userKey = owner.uid ? `uid:${owner.uid}` : owner.email ? `email:${String(owner.email).toLowerCase()}` : `unknown:${item.key}`;
+      const identified = Boolean(owner.uid && owner.name?.trim() && !owner.uid.startsWith('pending-root:') && !/^Autor original /i.test(owner.name));
+      const userKey = identified ? `uid:${owner.uid}` : 'unresolved';
       if (!plazas.has(plaza)) plazas.set(plaza, new Map());
       const users = plazas.get(plaza);
-      if (!users.has(userKey)) users.set(userKey, { owner, items: [] });
+      if (!users.has(userKey)) users.set(userKey, { owner, identified, items: [] });
       users.get(userKey).items.push(item);
     });
     const groups = Array.from(plazas.entries()).sort(([a], [b]) => a.localeCompare(b, 'es-MX')).map(([plaza, users]) => {
       const plazaCount = Array.from(users.values()).reduce((sum, group) => sum + group.items.length, 0);
       const memberHtml = Array.from(users.entries()).sort(([, a], [, b]) => String(a.owner.name || '').localeCompare(String(b.owner.name || ''), 'es-MX')).map(([userKey, group]) => {
+        if (!group.identified) return `<div class="activity-board-unassigned" style="padding:14px"><p role="status" style="color:#92400E;font-size:12px">No se pudo recuperar la identidad del creador de ${group.items.length} tarjeta(s). Se conservan para revisión; no cuentan como integrantes.</p><div class="activity-board-grid">${group.items.map(renderActivityBoardCard).join('')}</div></div>`;
         const owner = group.owner;
         const name = owner.name || 'Autor original no disponible';
         const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
         return `<details class="activity-board-user" data-board-key="${activityText(`user:${plaza}:${userKey}`)}"><summary><span class="activity-board-chevron" aria-hidden="true">›</span><span class="activity-board-avatar" aria-hidden="true">${activityText(initials)}</span><span class="activity-board-heading">${activityText(name)}<small>${activityText([owner.role, owner.email].filter(Boolean).join(' · '))}</small></span><span class="activity-board-count">${group.items.length} tarjeta(s)</span></summary><div class="activity-board-grid">${group.items.map(renderActivityBoardCard).join('')}</div></details>`;
       }).join('');
-      return `<details class="activity-board-plaza" data-board-key="${activityText(`plaza:${plaza}`)}" style="--plaza-color:${prospectColor(plaza)}"><summary><span class="activity-board-chevron" aria-hidden="true">›</span><span class="activity-board-heading"><span class="chip chip-${activityText(plaza)}">${activityText(plaza)}</span><small>${users.size} integrante(s) con actividades cargadas</small></span><span class="activity-board-count">${plazaCount} tarjeta(s)</span></summary><div class="activity-board-members">${memberHtml}</div></details>`;
+      const memberCount = Array.from(users.values()).filter(group => group.identified).length;
+      return `<details class="activity-board-plaza" data-board-key="${activityText(`plaza:${plaza}`)}" style="--plaza-color:${prospectColor(plaza)}"><summary><span class="activity-board-chevron" aria-hidden="true">›</span><span class="activity-board-heading"><span class="chip chip-${activityText(plaza)}">${activityText(plaza)}</span><small>${memberCount} integrante(s) con actividades cargadas</small></span><span class="activity-board-count">${plazaCount} tarjeta(s)</span></summary><div class="activity-board-members">${memberHtml}</div></details>`;
     }).join('');
     const continuationLabel = partial && !remainingRecords ? 'Continuar búsqueda' : `Cargar ${Math.min(ACTIVITY_RESULTS_PAGE_SIZE, remainingRecords || ACTIVITY_RESULTS_PAGE_SIZE)} coincidencias más${remainingRecords ? ` · quedan ${remainingRecords}` : ''}`;
     const loadMore = remainingRecords || serverHasMore ? `<div style="padding:16px 0;text-align:center"><button type="button" onclick="window.loadMoreActivities()" style="border:0;border-radius:9px;background:#4F46E5;color:#fff;padding:10px 16px;font-weight:800;cursor:pointer">${continuationLabel}</button><div class="activity-board-meta" style="margin-top:8px">${partial ? 'Cada clic revisa otro tramo acotado y puede añadir menos de 50 coincidencias. ' : ''}Se añadirán a su plaza e integrante, sin repetir la bitácora del mismo flujo.</div></div>` : '';
@@ -6749,6 +6832,10 @@
         if (!record || !isInManagerActivityScope(record) || activityCategory(record) !== 'PROSPECCION') throw new Error('No se encontró el expediente vigente en tu alcance.');
         _calendarDetailRecords.set(record.id, record);
         renderFullActivityDetail(record);
+        // Si antes faltó identidad, reutilizar este detalle y reagrupar SIN otra descarga.
+        await activityResolveDirectDisplayAuthors(_activitiesData.filter(display => display._display_root_path === path), ensureActive);
+        ensureActive();
+        window.renderActivities();
       } else {
         const records = await loadActivityBoardPaymentDetail(item, ensureActive);
         ensureActive();
@@ -6826,7 +6913,10 @@
           if (container) container.style.opacity = '0.65';
           const result = await loadActivityTextPage(session, activityAnalysisPreview, currentActivityFilterCriteria());
           session.ensureActive();
-          _activitiesData = activityDirectConsolidateRecords(session.directEntry.records.slice(0, session.directOffset));
+          const displayRecords = activityDirectConsolidateRecords(session.directEntry.records.slice(0, session.directOffset));
+          await activityResolveDirectDisplayAuthors(displayRecords, session.ensureActive);
+          session.ensureActive();
+          _activitiesData = displayRecords;
           _activitiesVisibleCount = _activitiesData.length;
           window.__activitySearchSources = { ...window.__activitySearchSources, direct: session.directOffset, partial: session.partial, scanned: session.scanned, statusText: session.statusText, scannedBatches: Number(window.__activitySearchSources?.scannedBatches || 0) + result.scannedBatches };
           recordPanelDataUsage('PANEL_ACTIVITY_SEARCH_PAGE', { records: result.page.length, payload: result.payload, estimatedBytes: result.estimatedBytes ?? null, scope: `Página adicional sólo del rango ${session.startValue} a ${session.endValue} · fichas por captura · sin fotos` });

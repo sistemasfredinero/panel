@@ -30,11 +30,11 @@ ACTIONS = {m[1]: m[0] for m in re.finditer(
 DECLS = {m[1]: m[0] for m in re.finditer(
     r'^  (?:const|let) (\w+) = (?:[^\n]+;|[\s\S]*?^  [^\n]*;)', HTML, re.M)}
 DENIED = {
-    'get', 'set', 'update', 'remove', 'push', 'loadActivityAnalysisData',
+    'set', 'update', 'remove', 'push', 'loadActivityAnalysisData',
     'activityEnsureLightRecords', 'activityGetLightEntry',
     'loadFullActivityRecord', 'loadFullActivityRecords', 'activityReadShallowKeys',
     'activityCachedKeys', 'loadActivityUserDirectory', 'hydrateActivityDisplayMetadata',
-    'activityReadDisplayRootIdentity', 'activityReadLightRecord',
+    'activityReadLightRecord',
 }
 MOCKS = DENIED | {'recordPanelDataUsage', 'loadPanelSessionProfile', 'database', 'auth', 'app', 'firebaseConfig'}
 ROOT_ACTIONS = ['searchActivities', 'loadMoreActivities', 'renderActivities',
@@ -88,7 +88,7 @@ def extract():
 SDK = r'''
 const auth={currentUser:{uid:'offline-synthetic-admin',email:'admin@example.test',getIdToken:async()=> 'OFFLINE_SYNTHETIC_TOKEN'}};
 const database={};
-const calls={queries:[],shallow:[],usage:[],forbidden:[],alerts:[]};
+const calls={queries:[],shallow:[],identities:[],usage:[],forbidden:[],alerts:[]};
 let active=0,maximum=0,stopped=0,blocked=false,pending=[],denied=false;
 const realSetTimeout=window.setTimeout.bind(window);
 const deny=name=>(...args)=>{calls.forbidden.push({name,args});throw Error('Prohibido '+name)};
@@ -101,6 +101,11 @@ function recordPanelDataUsage(name,value){calls.usage.push({name,records:value.r
 async function loadPanelSessionProfile(){return _activityProfile;}
 const store={activity_summaries:{plazas:{}},gestor_activities:{},users:{PRIVATE_PROFILE:'NO LEER'},gestor_photos:{PRIVATE_PHOTO:'NO LEER'}};
 function snapshot(value,key=''){return{key,exists:()=>value!=null,val:()=>value==null?null:JSON.parse(JSON.stringify(value)),forEach:cb=>{for(const [id,row]of Object.entries(value||{}).sort(([a],[b])=>a<b?-1:a>b?1:0)){if(cb(snapshot(row,id))===true)break}}};}
+async function get(route){
+ if(!/^gestor_activities\/[A-Za-z0-9_-]{20}\/(plaza|uid|user_uid|nombre_usuario|correo_usuario|rol|tipo|gestion_realizada|expediente_prospeccion_id|prospecto_raiz_id|seguimiento_de|es_expediente_prospeccion|promesa_pago_id|recepcion_pago_id|origen_pago_id)$/.test(route)){calls.forbidden.push({name:'get',route});throw Error('Sólo hojas de identidad/enlaces');}
+ calls.identities.push(route);active++;maximum=Math.max(maximum,active);
+ try{await Promise.resolve();return snapshot(route.split('/').reduce((obj,key)=>obj?.[key],store));}finally{active--;}
+}
 function onValue(request,success,failure,options){
  if(options?.onlyOnce!==true)throw Error('Listener persistente prohibido');
  if(!/^activity_summaries\/plazas\/[^/]+$/.test(request.route||'')){calls.forbidden.push(request);throw Error('Sólo índices plazas');}
@@ -130,7 +135,7 @@ const base=new Date('2026-10-01T10:00:00').getTime(),outsideDays=['2026-09-30','
 const makeId=(ts,i)=>firebasePushIdBoundary(ts,'-').slice(0,8)+String(i).padStart(12,'0');
 let expected=[];
 function fixture(count=123,exterior=24000,mode='normal'){
- invalidateActivityQueryCache();calls.queries=[];calls.shallow=[];calls.usage=[];calls.alerts=[];calls.forbidden=[];
+ invalidateActivityQueryCache();calls.queries=[];calls.shallow=[];calls.identities=[];calls.usage=[];calls.alerts=[];calls.forbidden=[];
  active=0;maximum=0;stopped=0;pending=[];blocked=false;denied=false;expected=[];
  store.activity_summaries.plazas={TAMPICO:{}};store.gestor_activities={};
  const summaries=store.activity_summaries.plazas.TAMPICO;
@@ -153,6 +158,7 @@ function fixture(count=123,exterior=24000,mode='normal'){
   summaries[id]={created_at:ts,actualizado_en:base,tipo:'PROSPECCION',plaza:'TAMPICO',nombre_usuario:'EXTERIOR NO LEER',gestion_realizada:'VISITA'};
   store.gestor_activities[id]={...summaries[id],historial_expediente:{private:'PRIVATE_HISTORY'}};
  }
+ if(mode==='author')store.gestor_activities[makeId(base-86400000,99)]={tipo:'PROSPECCION',plaza:'TAMPICO',uid:'root-author',nombre_usuario:'CREADORA ORIGINAL',correo_usuario:'creadora@example.test',rol:'GERENTE',es_expediente_prospeccion:true,historial_expediente:{private:'PRIVATE_HISTORY'},foto_base64:'PRIVATE_IMAGE'};
  store.gestor_activities['legacy-sin-indice']={created_at:base,tipo:'GENERAL',plaza:'TAMPICO',gestion_realizada:'LLAMADA',nombre_usuario:'Histórico sin ficha NO LEER'};
  summaries['legacy-no-cronologico']={created_at:base,tipo:'GENERAL',plaza:'TAMPICO',gestion_realizada:'LLAMADA',nombre_usuario:'Clave no cronológica NO LEER'};
 }
@@ -270,7 +276,7 @@ def budget(page):
     return {'queries': len(queries), 'bytes': sum(q['bytes'] for q in queries),
             'returned': sum(q['returned'] for q in queries),
             'pages': [{k: q[k] for k in ['route', 'constraints', 'returned', 'bytes', 'keys']} for q in queries],
-            'shallow': page.evaluate('testTable.calls.shallow'), 'canonical': 0, 'photos': 0, 'gps': 0, 'profiles': 0}
+            'shallow': page.evaluate('testTable.calls.shallow'), 'identity_leaves': page.evaluate('testTable.calls.identities'), 'canonical': 0, 'photos': 0, 'gps': 0, 'profiles': 0}
 
 
 def run():
@@ -310,8 +316,9 @@ def run():
                 users = plaza.locator('.activity-board-user')
                 for user in users.all():
                     user.locator(':scope > summary').click()
-                orphan = page.locator('.activity-board-user').filter(has=page.locator('.activity-board-heading').filter(has_text=re.compile('Autor original (?:no disponible|por confirmar)'))).first
+                orphan = page.locator('.activity-board-unassigned').first
                 assert orphan.count() == 1
+                assert 'no cuentan como integrantes' in orphan.inner_text()
                 orphan_card = orphan.locator('.activity-board-card').filter(has_text='Raíz ausente no atribuir').first
                 orphan_card.locator(':scope > summary').click()
                 manager = page.locator('.activity-board-user').filter(has=page.locator('.activity-board-heading').filter(has_text='Gerente original')).first
@@ -360,9 +367,28 @@ def run():
                     assert not re.search(r'No hay actividades (?:en|que)|0 actividades (?:totales|históricas)', notice, re.I), notice
                     small_results.append({'fixture': mode, 'indexed_matches': expected_count, 'query': budget(page), 'notice': notice})
                 safe(page, errors, network)
+                # Raíz anterior al rango: se agrupa desde Buscar, sin abrir el detalle.
+                reset(page, 123, 24000, 'author')
+                click_search(page)
+                author = page.locator('.activity-board-user').filter(has=page.locator('.activity-board-heading').filter(has_text='CREADORA ORIGINAL'))
+                assert author.count() == 1
+                assert author.locator('.activity-board-card').filter(has_text='Raíz ausente no atribuir').count() == 1
+                assert page.locator('.activity-board-unassigned').count() == 0
+                assert 'Autor original por confirmar' not in page.locator('#activitiesTableContainer').inner_text()
+                assert len(page.evaluate('testTable.calls.identities')) == 11
+                assert stats(page)['filtered'] == 50
+                before_author = budget(page)
+                click_search(page)
+                assert budget(page) == before_author, 'Autor e índice reutilizados sin descargar de nuevo'
+                safe(page, errors, network)
+                author_shot = OUT / f'table-author-{width}.png'
+                page.locator('.activity-board-plaza').first.locator(':scope > summary').click()
+                author.locator(':scope > summary').click()
+                page.screenshot(path=str(author_shot), full_page=True)
                 results.append({'width': width, 'milestones': milestones, 'outside_records': 24000,
                                 'budget_with_exterior': dense, 'budget_without_exterior': sparse,
                                 'small_results': small_results, 'cards_less_than_matches': True,
+                                'author_resolved': True, 'author_screenshot': str(author_shot), 'author_identity_leaves': 11,
                                 'local_expansion_reads': 0, 'screenshot': str(shot), 'screenshot_final': str(final_shot), 'network': network, 'errors': errors})
                 if width == 1440:
                     results[-1]['filters_and_lifecycle'] = lifecycle(page, errors, network, skip_timeout=args.skip_timeout)

@@ -12,12 +12,13 @@ function fn(name) {
 function harness({ store = {}, manager = false, beforeRead } = {}) {
   const reads = [], usage = [], nodes = new Map();
   const photos = [], details = [];
-  let active = 0, maximum = 0;
+  let active = 0, maximum = 0, renders = 0;
   const context = vm.createContext({
     auth: { currentUser: { uid: 'synthetic', email: 'synthetic@example.test' } }, database: {},
-    window: { viewActivityAttachments: id => photos.push(id), viewActivityDetail: id => details.push(id) },
+    window: { viewActivityAttachments: id => photos.push(id), viewActivityDetail: id => details.push(id), renderActivities: () => { renders++; } },
     alert: message => details.push({ error: message }),
     activityQueryContextKey: () => context.auth.currentUser?.uid || '',
+    activityEnsureQueryContext: () => context.auth.currentUser?.uid || '',
     activityFilterSignature: () => 'f', currentActivityFilterCriteria: () => ({}),
     renderFullActivityDetail: record => details.push(record),
     ref: (_, route) => route,
@@ -36,10 +37,11 @@ function harness({ store = {}, manager = false, beforeRead } = {}) {
     document: { getElementById: id => { if (!nodes.has(id)) { const classes = new Set(); nodes.set(id, { innerHTML: '', textContent: '', style: {}, removeAttribute() {}, classList: { add: value => classes.add(value), remove: value => classes.delete(value), contains: value => classes.has(value) } }); } return nodes.get(id); } },
   });
   const names = ['normaliseActivityText', 'activityCategory', 'activityRecordPath', 'activityDisplayLinkedPath', 'activityDisplayPaymentLinks', 'activityBoundedRead', 'loadFullActivityRecord', 'loadActivityBoardPaymentDetail', 'activityText', 'activityFirebasePath', 'activityFirebasePathHtml', 'activityCreatedTimestamp', 'firebasePushIdTimestamp', 'activityCategoryLabel', 'activityBoardAction', 'activityBoardDateLabel', 'activityBoardMovementLabel', 'activityBoardTimeline', 'renderActivityBoardPaymentDetail'];
+  names.push('activityCopyDisplayMetadata', 'activityReadDisplayRootIdentity', 'activityResolveDirectDisplayAuthors');
   const chars = html.match(/^  const FIREBASE_PUSH_ID_CHARS = [^\n]+;/m)[0];
   const actions = ['viewActivityBoardDetail', 'viewActivityBoardEvidence'].map(name => { const match = html.match(new RegExp(`^  window\\.${name} = async function\\([^\\n]*\\) \\{\\n[\\s\\S]*?^  \\};`, 'm')); assert.ok(match, name); return match[0]; });
-  vm.runInContext([chars, 'let _activityLightReads=0;const _activityLightWaiters=[];const _activityDetailCache=new Map();const _calendarDetailRecords=new Map();const _activityBoardItems=new Map();let _activityBoardContext="synthetic|f";', ...names.map(fn), fn('activityBoardSelectedItem'), ...actions, `globalThis.api={loadActivityBoardPaymentDetail,renderActivityBoardPaymentDetail,calendar:_calendarDetailRecords,items:_activityBoardItems};`].join('\n'), context);
-  return { api: context.api, reads, usage, nodes, photos, details, context, max: () => maximum };
+  vm.runInContext([chars, 'let _activityLightReads=0;const _activityLightWaiters=[];const _activityDetailCache=new Map();const _calendarDetailRecords=new Map();const _activityBoardItems=new Map();const _activityMetadataCache=new Map();const ACTIVITY_QUERY_TTL_MS=300000;let _activityQueryGeneration=0;let _activitiesData=[];let _activityBoardContext="synthetic|f";', ...names.map(fn), fn('activityBoardSelectedItem'), ...actions, `globalThis.api={loadActivityBoardPaymentDetail,renderActivityBoardPaymentDetail,calendar:_calendarDetailRecords,items:_activityBoardItems,setData:records=>{_activitiesData=records;}};`].join('\n'), context);
+  return { api: context.api, reads, usage, nodes, photos, details, context, max: () => maximum, renders: () => renders };
 }
 const time = new Date(2026, 10, 6, 10).getTime();
 function record(id, action, fields = {}) { return { id, tipo: 'COBRANZA', plaza: 'CHIHUAHUA', gestion_realizada: action, nombre_contacto: 'Distribuidora', nombre_usuario: 'Autor ' + id, created_at: time, ...fields }; }
@@ -100,12 +102,20 @@ test('render de bitácora usa responsables originales y no muestra botones de fo
 });
 
 test('botón de prospecto carga raíz fuera de rango, no el último seguimiento asignado al líder', async () => {
-  const original = { id: 'p', tipo: 'PROSPECCION', plaza: 'CHIHUAHUA', nombre_usuario: 'Gerente original', nombre_prospecto: 'Prospecto', historial_expediente: { h: { comentario: 'Historia original' } } };
+  const original = { id: 'p', tipo: 'PROSPECCION', plaza: 'CHIHUAHUA', uid: 'manager', nombre_usuario: 'Gerente original', nombre_prospecto: 'Prospecto', es_expediente_prospeccion: true, historial_expediente: { h: { comentario: 'Historia original' } } };
   const h = harness({ store: { gestor_activities: { p: original } }, manager: true });
-  h.api.items.set('prospect:p', { kind: 'prospect', root_path: 'gestor_activities/p', record: { id: 'follow-up', tipo: 'PROSPECCION', plaza: 'CHIHUAHUA', nombre_usuario: 'Líder' } });
+  const display = { id: 'follow-up', tipo: 'PROSPECCION', plaza: 'CHIHUAHUA', nombre_usuario: 'Líder', expediente_prospeccion_id: 'p' };
+  Object.defineProperties(display, { _display_root_path: { value: 'gestor_activities/p', writable: true, configurable: true }, _display_owner: { value: { uid: '', name: '', plaza: 'CHIHUAHUA' }, writable: true, configurable: true } });
+  const other = { ...display, id: 'other', expediente_prospeccion_id: 'other-root' };
+  Object.defineProperties(other, { _display_root_path: { value: 'gestor_activities/other-root' }, _display_owner: { value: { uid: '', name: '' } } });
+  h.api.setData([display, other]);
+  h.api.items.set('prospect:p', { kind: 'prospect', root_path: 'gestor_activities/p', record: display });
   await h.context.window.viewActivityBoardDetail('prospect:p');
   assert.deepEqual(h.reads, ['gestor_activities/p/plaza', 'gestor_activities/p']);
   assert.equal(h.details[0].id, 'p'); assert.equal(h.details[0].nombre_usuario, 'Gerente original');
+  assert.equal(display._display_owner.uid, 'manager'); assert.equal(display._display_owner.name, 'Gerente original');
+  assert.equal(display.nombre_usuario, 'Líder'); assert.equal(other._display_owner.uid, '');
+  assert.equal(h.renders(), 1); assert.doesNotMatch(h.nodes.get('modalInfo').innerHTML, /No se mostraron resultados parciales/);
 });
 
 test('foto de raíz fuera de rango se abre por su ID, sólo si evidencia exacta y plaza permitida', async () => {
