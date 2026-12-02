@@ -1,0 +1,122 @@
+FREDINERO — FOTOS LOCALES EN EXCEL DE ESCRITORIO (WINDOWS)
+========================================================
+
+QUÉ SE DESCARGA
+El ZIP del reporte contiene un Excel .xlsx ligero, este instructivo y el
+módulo revisable FredineroEvidencias.bas. No se entrega un .xlsm precompilado:
+el navegador no compila VBA. La importación manual se hace una vez POR CADA
+LIBRO nuevo. Después de guardarlo como .xlsm, ese libro podrá refrescar sus
+fotos al abrirse, cuando Excel permita ejecutar su macro.
+
+Registros conserva el reporte textual completo. Evidencias muestra las fotos
+ajustadas sobre las celdas de la columna G. Son imágenes vinculadas a archivos
+locales, no el tipo moderno de imagen dentro de celda. No se incrustan las
+fotos originales, no se suben archivos ni se vuelve a consultar Firebase.
+
+1. DESCARGAR Y COLOCAR LOS ARCHIVOS
+---------------------------------
+1) En el panel selecciona el rango de fechas y los demás filtros.
+2) Marca «Excel con evidencias locales» y pulsa Exportar General, Cobranza o
+   Prospección. Incluye todo el rango y filtros, no sólo las 50 filas visibles.
+3) Sin cambiar filtros pulsa Fotos Actividades. Con el modo local marcado,
+   ese botón consulta únicamente los IDs del último reporte completo exportado.
+   No recorre toda la base. Si ya tienes esas fotos con el nombre nuevo, no
+   vuelvas a descargarlas. La exportación del Excel por sí sola no lee fotos.
+4) Crea una carpeta local, por ejemplo C:\Fredinero\Reporte_2026_11.
+   Extrae el XLSX, el BAS, este TXT y las fotos DIRECTAMENTE en esa carpeta.
+   No basta con dejar los ZIP al lado del libro ni abrir el Excel dentro del ZIP.
+   Si se crean subcarpetas, mueve sus fotos a la carpeta del XLSX.
+
+Formato nuevo: evidencia~ID_COMPLETO~tipo_base64.jpg
+Ejemplo: evidencia~-AbC_12__xyZ~foto_base64.jpg
+
+El ID conserva mayúsculas/minúsculas y admite letras, números, _ y -.
+No renombres las fotos. Los ZIP antiguos que sólo incluían los últimos seis
+caracteres del ID NO son compatibles; no se intenta adivinar asociaciones.
+La nueva descarga incluye el ID completo para evitar fotos cruzadas.
+
+El macro sólo lee archivos JPG con ese nombre exacto en la misma carpeta.
+No busca en subcarpetas, en Firebase, en Internet ni en otras carpetas.
+No admite rutas UNC, unidades de red, enlaces simbólicos ni rutas relativas.
+Usa una carpeta física local; evita carpetas de nube con archivos sólo en línea.
+Dos IDs que sólo difieran en mayúsculas no pueden coexistir fiablemente como
+nombres en Windows: el generador pide exportarlos por separado si detecta ese caso.
+
+2. IMPORTAR EL MÓDULO Y GUARDAR EL XLSM — UNA VEZ POR LIBRO
+--------------------------------------------------------
+1) Abre el XLSX en Excel de escritorio para Windows y revisa los datos.
+   Puedes revisar el BAS en un editor de texto antes de importarlo.
+2) Pulsa Alt+F11 para abrir el editor de Visual Basic.
+3) En el Explorador de proyectos selecciona ESTE libro. Usa Archivo >
+   Importar archivo... y elige FredineroEvidencias.bas.
+   Debe aparecer como módulo FredineroEvidencias. No lo pegues en una hoja,
+   en ThisWorkbook, en PERSONAL.XLSB ni en un complemento.
+4) Si ya importaste el módulo en este libro, no agregues otra copia.
+5) Vuelve a Excel. Usa Guardar como > Libro de Excel habilitado para macros
+   (*.xlsm), en la misma carpeta de las fotos. El XLSX no conserva VBA.
+6) Pulsa Alt+F8, selecciona MostrarEvidenciasLocales de ESTE libro y Ejecutar.
+   Abre la hoja Evidencias para ver las fotos en G y su estado en H.
+7) Guarda el XLSM. En próximas aperturas Auto_Open intentará refrescar la vista
+   sin mensajes, sólo si el reporte es válido y las macros están permitidas.
+
+Si no se ejecuta automáticamente, usa Alt+F8 > MostrarEvidenciasLocales.
+Cada NUEVO XLSX descargado requiere su propia importación del módulo; no hereda
+macros de otros libros. No es una instalación global ni un XLSM ya preparado.
+
+SEGURIDAD
+Windows y Excel pueden bloquear macros de archivos procedentes de Internet.
+Revisa el código y la procedencia. Si la política de tu organización lo permite,
+usa Propiedades de Windows > Desbloquear sólo para ESE archivo confiable, o pide
+ayuda a TI. Permite macros únicamente para el libro revisado.
+NO habilites todas las macros, NO desactives Vista protegida, NO conviertas toda
+Descargas en ubicación de confianza y NO habilites acceso programático al proyecto
+VBA. El módulo no necesita ese permiso ni cambia las políticas de seguridad.
+
+3. REFRESCAR, ORDENAR Y REDUCIR MEMORIA
+-------------------------------------
+- MostrarEvidenciasLocales: indexa la carpeta una sola vez y compara por ID
+  completo. No busca por nombre de persona ni por los últimos seis caracteres.
+- Muestra hasta TRES fotos por fila visible. Si hay más, H informa el total
+  local. Las filas ocultas por filtro no reciben imágenes. Para verlas, quita
+  el filtro y vuelve a ejecutar la macro.
+- Las fotos conservan proporción y quedan ancladas a G con xlMoveAndSize.
+  Se ajustan visualmente, pero NO se crean miniaturas de menor resolución.
+  Excel aún decodifica los archivos originales y puede consumir bastante RAM.
+  Filtra a menos filas antes de ejecutar si hay muchas fotos grandes.
+- Después de filtrar, ordenar o cambiar anchos/alturas, vuelve a ejecutar la
+  macro para reajustar las fotos. Ordena filas completas A:H, no una sola columna.
+- OcultarEvidenciasLocales retira sólo las imágenes creadas por este módulo.
+  No borra fotografías del disco ni imágenes ajenas. No restaura alturas previas.
+- Refrescar no acumula imágenes duplicadas. Sólo administra formas con el
+  prefijo reservado FredineroEvidence_ en Evidencias; no lo uses en otras formas.
+- No modifica Registros ni A:F de Evidencias. Actualiza G/H y la altura de filas
+  visibles con fotos. Conserva exactamente los ocho encabezados de Evidencias.
+- Cuando falta una foto o es ilegible, se informa en H; no se inventa evidencia.
+  El total mostrado corresponde a la carpeta local, no a una consulta remota.
+
+4. MOVER O COMPARTIR
+-------------------
+Los vínculos usan rutas locales absolutas. Si cambias de carpeta o de equipo,
+copia el XLSM y las fotos JUNTOS y ejecuta MostrarEvidenciasLocales desde la
+nueva ubicación. No dependas de la reparación automática de vínculos de Excel.
+El destinatario necesita las fotos: el XLSM solo no las contiene.
+No es necesario actualizar vínculos de red ni incrustar imágenes.
+
+5. COMPATIBILIDAD Y PRIMERA COMPROBACIÓN
+--------------------------------------
+Requiere Excel de escritorio para Windows con VBA permitido. No funciona en
+Excel web, móvil ni en Mac con este módulo específico. Las bibliotecas de
+Windows se usan mediante late binding; no se añaden referencias manuales.
+
+Se validó el generador, el ZIP y la estructura real XLSX con datos sintéticos;
+se revisó estáticamente VBA. NO se ejecutó Excel Windows ni se compiló VBA en
+el entorno Linux de desarrollo. Haz primero la siguiente prueba en una copia:
+- Una actividad con foto y otra sin foto: comprobar ID y estado.
+- Cuatro fotos: máximo tres visibles y total 4 indicado en H.
+- Segundo refresco: no hay duplicados y se conserva una imagen ajena.
+- Filtrar/ordenar y refrescar: cada foto permanece con su ID completo.
+- Mover la carpeta completa y refrescar: vínculos reparados a esa carpeta.
+- Guardar, cerrar y reabrir el XLSM con macros permitidas.
+
+Fuente técnica: https://learn.microsoft.com/en-us/office/vba/api/excel.shapes.addpicture
+LinkToFile=msoTrue y SaveWithDocument=msoFalse guardan el vínculo, no la foto.

@@ -475,6 +475,7 @@
   </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="./activity-local-evidence.js?v=20261202"></script>
 </head>
 <body>
 
@@ -804,6 +805,9 @@
       <button id="deleteActivitiesBtn" class="btn-export" style="background:#B91C1C;display:none" onclick="window.deleteActivitiesByRange()">🗑 Eliminar resultado</button>
     </div>
     <div id="activityExportStatus" role="status" aria-live="polite" style="font-size:12px;color:#475569;margin-top:10px">Cada exportación incluye todo el rango y los filtros seleccionados, aunque sólo se vean 50 registros. No incluye fotos ni firmas.</div>
+    <label for="activityExportLocalEvidence" style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:700;color:#1E293B;cursor:pointer"><input type="checkbox" id="activityExportLocalEvidence" aria-describedby="activityLocalEvidenceHelp" /> Excel con evidencias locales (sin incrustar fotos)</label>
+    <div id="activityLocalEvidenceHelp" style="font-size:12px;color:#475569;margin-top:6px;line-height:1.6">Marcado: los botones Exportar descargan un ZIP con Excel .xlsx, módulo VBA e instrucciones. La primera vez en cada libro debes importar el módulo y guardarlo como .xlsm. Después podrá mostrar las fotos de su misma carpeta al abrirlo. Sin marcar: CSV habitual.</div>
+    <details style="margin-top:8px;font-size:12px;color:#475569;line-height:1.6"><summary style="cursor:pointer;font-weight:700">Cómo ver las fotos en Excel de escritorio</summary><ol style="margin:8px 0;padding-left:22px"><li>Marca Excel con evidencias locales y exporta General, Cobranza o Prospección. Incluye todo el rango y los filtros.</li><li>Sin cambiar filtros, pulsa Fotos Actividades para descargar sólo las fotos de ese reporte. Si ya las tienes con el nuevo nombre evidencia~ID~tipo.jpg, reutilízalas.</li><li>Extrae ambos ZIP en la misma carpeta local; no abras el Excel dentro del ZIP. Los ZIP antiguos con sólo seis caracteres del ID no son compatibles.</li><li>Sigue INSTRUCCIONES.txt: importa FredineroEvidencias.bas, guarda como .xlsm y ejecuta MostrarEvidenciasLocales. Las imágenes se muestran en la hoja Evidencias, hasta tres por fila visible.</li></ol><p style="margin:0">Sólo habilita el archivo revisado; nunca todas las macros ni el acceso programático al proyecto VBA. Excel web no ejecuta VBA. Después de ordenar o filtrar ejecuta de nuevo la macro. <a href="./excel-local/INSTRUCCIONES.txt" target="_blank" rel="noopener">Leer instrucciones completas</a>.</p></details>
   </div>
 
   <div class="stats" style="margin-bottom:18px">
@@ -6994,6 +6998,9 @@
   }
 
   let _activityExportInFlight = false;
+  let _activityLocalEvidenceSelection = null;
+  let _activityPhotoExportInFlight = false;
+  let _activityLocalEvidenceAssets = null;
 
   function activityExportContextKey() {
     return JSON.stringify({ uid: auth.currentUser?.uid || '', email: auth.currentUser?.email || '',
@@ -7010,6 +7017,8 @@
       const button = document.getElementById(`activityExport${type}`);
       if (button) { button.disabled = busy; button.setAttribute('aria-busy', String(busy)); }
     });
+    const localMode = document.getElementById('activityExportLocalEvidence');
+    if (localMode) localMode.disabled = busy;
   }
 
   // Se conserva el reporte textual completo. Nunca se consulta gestor_photos.
@@ -7215,7 +7224,27 @@
     return consolidateActivityExportProspects(results).filter(record => isInManagerActivityScope(record) && activityMatchesCriteria(record, criteria));
   }
 
-  function downloadActivitiesCsv(selected, type, criteria) {
+  async function downloadActivitiesLocalEvidence(selected, type, criteria, headers, rows, ensureActive) {
+    const local = window.FredineroLocalEvidence;
+    if (!local || !window.XLSX) throw new Error('No se cargó el generador de Excel. Recarga el panel e intenta de nuevo.');
+    if (!_activityLocalEvidenceAssets) {
+      const sources = await Promise.all(['FredineroEvidencias.bas', 'INSTRUCCIONES.txt'].map(async name => {
+        const response = await fetch(`./excel-local/${name}?v=20261202`, { credentials: 'omit', redirect: 'error' });
+        if (!response.ok) throw new Error('No se pudo descargar el módulo o sus instrucciones.');
+        return response.text();
+      }));
+      _activityLocalEvidenceAssets = { basSource: sources[0], instructionsSource: sources[1] };
+    }
+    ensureActive();
+    const photoRecords = local.photoCandidates(selected);
+    const result = await local.createPackage({ XLSX: window.XLSX, JSZip, headers, rows, records: selected, type, criteria, ..._activityLocalEvidenceAssets });
+    ensureActive();
+    descargarBlob(result.blob, result.filename);
+    // Sólo IDs del reporte completo, nunca fotos ni copias del expediente en esta selección.
+    _activityLocalEvidenceSelection = { contextKey: activityExportContextKey(), type, records: photoRecords };
+  }
+
+  function downloadActivitiesCsv(selected, type, criteria, ensureActive = () => {}) {
     const commonFields = [
       ['id', 'ID de actividad'], ['uid', 'UID'], ['user_uid', 'UID de usuario'], ['nombre_usuario', 'Nombre de usuario'], ['correo_usuario', 'Correo de usuario'], ['rol', 'Rol'], ['plaza', 'Plaza'],
       ['tipo', 'Tipo de actividad'], ['fecha_hora_registro', 'Fecha y hora de registro'], ['created_at', 'Marca de tiempo de creación'], ['timestamp', 'Marca de tiempo'],
@@ -7235,6 +7264,9 @@
       if (key === 'ruta_evidencia') return record.tiene_evidencia ? `gestor_photos/${record.id}/foto_base64` : '';
       return activityExportValue(record[key]);
     }));
+    if (document.getElementById('activityExportLocalEvidence')?.checked) {
+      return downloadActivitiesLocalEvidence(selected, type, criteria, columns.map(([, label]) => label), rows, ensureActive);
+    }
     const csv = [columns.map(([, label]) => activityExportCsvQ(label)).join(','), ...rows.map(row => row.map(activityExportCsvQ).join(','))].join('\n');
     const start = criteria.startValue;
     const end = criteria.endValue;
@@ -7251,7 +7283,7 @@
   }
 
   window.exportActivitiesCsv = async function(type) {
-    if (_activityExportInFlight) return;
+    if (_activityExportInFlight || document.getElementById('activityExportLocalEvidence')?.disabled) return;
     if (!['GENERAL', 'COBRANZA', 'PROSPECCION'].includes(type)) { alert('Selecciona un tipo válido para exportar.'); return; }
     const current = currentActivityFilterCriteria();
     if (!current.startValue || !current.endValue || !Number.isFinite(current.start) || !Number.isFinite(current.end) || current.start > current.end) {
@@ -7262,10 +7294,12 @@
       alert(`El filtro Tipo no incluye ${activityCategoryLabel(type)}. Ajusta los filtros antes de exportar.`); return;
     }
     const contextKey = activityExportContextKey();
+    const localEvidence = !!document.getElementById('activityExportLocalEvidence')?.checked;
     const ensureActive = () => {
-      if (contextKey !== activityExportContextKey()) throw new Error('La sesión o los filtros cambiaron. Exportación cancelada; vuelve a pulsar el botón con la búsqueda deseada.');
+      if (contextKey !== activityExportContextKey() || localEvidence !== !!document.getElementById('activityExportLocalEvidence')?.checked) throw new Error('La sesión o los filtros cambiaron. Exportación cancelada; vuelve a pulsar el botón con la búsqueda deseada.');
     };
     const criteria = { ...current, type, actions: new Set(current.actions) };
+    if (localEvidence) _activityLocalEvidenceSelection = null;
     _activityExportInFlight = true;
     setActivityExportBusy(true);
     setActivityExportProgress(`Buscando todos los registros de ${activityCategoryLabel(type)} del rango seleccionado...`);
@@ -7274,8 +7308,8 @@
       const selected = await loadActivityExportRecords(criteria, ensureActive);
       ensureActive();
       if (!selected.length) { setActivityExportProgress(`No hay registros de ${activityCategoryLabel(type)} con estos filtros.`); alert(`No hay registros de ${activityCategoryLabel(type)} en todo el rango y filtros seleccionados.`); return; }
-      downloadActivitiesCsv(selected, type, criteria);
-      setActivityExportProgress(`Exportación completa: ${selected.length} registro(s) de ${activityCategoryLabel(type)}, del ${criteria.startValue} al ${criteria.endValue}.`);
+      await downloadActivitiesCsv(selected, type, criteria, ensureActive);
+      setActivityExportProgress(`Exportación completa: ${selected.length} registro(s) de ${activityCategoryLabel(type)}, del ${criteria.startValue} al ${criteria.endValue}.${localEvidence ? ' Excel local listo. Fotos Actividades usará los IDs de este reporte completo, no sólo los registros cargados en pantalla.' : ''}`);
     } catch (error) {
       setActivityExportProgress('Exportación no completada. No se descargó un archivo parcial.');
       alert(`No se pudo completar la exportación: ${error.message || 'error desconocido'}`);
@@ -8885,42 +8919,66 @@
   };
 
   window.downloadFotosActividades = async function() {
-    if (!_activitiesFiltered || !_activitiesFiltered.length) {
-      alert('No hay actividades en el resultado actual. Aplica filtros y presiona Buscar.'); return;
+    if (_activityPhotoExportInFlight || _activityExportInFlight) return;
+    const localMode = !!document.getElementById('activityExportLocalEvidence')?.checked;
+    const selection = _activityLocalEvidenceSelection;
+    const contextKey = activityExportContextKey();
+    if (localMode && (!selection || selection.contextKey !== contextKey)) {
+      alert('Primero exporta General, Cobranza o Prospección con Excel local marcado y los filtros deseados. Después descarga sus fotos sin cambiar los filtros.'); return;
     }
-    if (!confirm(`Se revisarán evidencias de ${_activitiesFiltered.length} actividad(es) en el resultado actual. ¿Continuar?`)) return;
-    const zip = new JSZip();
-    let descargadas = 0, sinFoto = 0;
-    const usagePayload = [];
-    for (const record of _activitiesFiltered) {
-      try {
-        const snap = await get(ref(database, `gestor_photos/${record.id}`));
-        if (!snap.exists()) { sinFoto++; continue; }
-        const photos = snap.val();
-        usagePayload.push(photos);
-        const photoEntries = typeof photos === 'string'
-          ? [['foto_base64', photos]]
-          : Object.entries(photos || {}).filter(([key, value]) => key === 'foto_base64' || (key.endsWith('_base64') && typeof value === 'string'));
-        if (!photoEntries.length) { sinFoto++; continue; }
-        const timestamp = Number(record.created_at || record.timestamp || record.cita_timestamp || 0);
-        const baseType = activityCategory(record);
-        const management = safePhotoText(record.gestion_realizada || record.tipo_accion || '', 'EVIDENCIA');
-        for (const [photoKey, base64] of photoEntries) {
-          const photoType = photoKey === 'foto_base64' ? `${baseType}_${management}` : `${baseType}_${photoKey.replace(/_base64$/, '')}`;
-          const filename = safeFilename(record.plaza, record.nombre_usuario || record.nombre || record.user_name, timestamp, photoType, record.id);
-          zip.file(filename, base64, { base64: true });
-          descargadas++;
-        }
-      } catch (error) { console.warn('No se pudo descargar evidencia de actividad', record.id, error); sinFoto++; }
+    if (!window.FredineroLocalEvidence) { alert('No se cargó el módulo de evidencias. Recarga el panel.'); return; }
+    let records;
+    // Validar todas las rutas antes de leer, y nunca asociar sólo por los últimos 6 caracteres.
+    try { records = window.FredineroLocalEvidence.photoCandidates(localMode ? selection.records : (_activitiesFiltered || [])); }
+    catch (error) { alert(error.message); return; }
+    if (!records.length) { alert('No hay actividades con evidencia en la selección actual. No se consultaron fotos.'); return; }
+    const scope = localMode ? `el último reporte completo de ${activityCategoryLabel(selection.type)}` : 'el resultado actualmente cargado';
+    if (!confirm(`Se descargarán las fotos de ${records.length} actividad(es) de ${scope}. Si ya las tienes con el nombre evidencia~ID~tipo.jpg, no necesitas descargarlas de nuevo. ¿Continuar?`)) return;
+    const ensureActive = () => {
+      if (contextKey !== activityExportContextKey() || localMode !== !!document.getElementById('activityExportLocalEvidence')?.checked || (localMode && selection !== _activityLocalEvidenceSelection)) throw new Error('La sesión, el reporte o los filtros cambiaron. Descarga de fotos cancelada.');
+    };
+    _activityPhotoExportInFlight = true;
+    setActivityExportBusy(true);
+    try {
+      const zip = new JSZip();
+      let descargadas = 0, sinFoto = 0;
+      const usagePayload = [];
+      for (const record of records) {
+        ensureActive();
+        setActivityExportProgress(`Descargando fotos: ${descargadas} incluidas; consultando sólo los IDs de ${records.length} actividad(es)...`);
+        try {
+          const snap = await get(ref(database, `gestor_photos/${record.id}`));
+          ensureActive();
+          if (!snap.exists()) { sinFoto++; continue; }
+          const photos = snap.val();
+          usagePayload.push(photos);
+          const photoEntries = typeof photos === 'string'
+            ? (photos ? [['foto_base64', photos]] : [])
+            : Object.entries(photos || {}).filter(([key, value]) => /^[A-Za-z0-9_]+_base64$/.test(key) && typeof value === 'string' && value);
+          if (!photoEntries.length) { sinFoto++; continue; }
+          for (const [photoKey, base64] of photoEntries) {
+            const filename = window.FredineroLocalEvidence.photoFilename(record, photoKey);
+            zip.file(filename, base64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, ''), { base64: true });
+            descargadas++;
+          }
+        } catch (error) { ensureActive(); console.warn('No se pudo descargar evidencia de actividad', record.id, error); sinFoto++; }
+      }
+      ensureActive();
+      if (!descargadas) { setActivityExportProgress('No se encontraron fotos para los IDs seleccionados.'); alert('No se encontraron fotografías en las actividades seleccionadas.'); return; }
+      zip.file('LEER_FOTOS.txt', 'Extrae estas fotos directamente en la misma carpeta local del Excel. No cambies los nombres evidencia~ID_COMPLETO~tipo_base64.jpg. El ID conserva mayusculas y minusculas. Las fotos se vinculan, no se incrustan.\r\n');
+      const blob = await zip.generateAsync({ type: 'blob' });
+      ensureActive();
+      recordPanelDataUsage('PANEL_ACTIVITY_PHOTO_EXPORT', { records: descargadas, payload: usagePayload, scope: `${records.length} actividades de ${scope}` });
+      descargarBlob(blob, `fotos_actividades_${new Date().toISOString().slice(0, 10)}.zip`);
+      setActivityExportProgress(`Fotos descargadas: ${descargadas}. Actividades sin foto o no disponibles: ${sinFoto}. Extrae las fotos junto al Excel; abrirlo no vuelve a consultar Firebase.`);
+      alert(`ZIP descargado.\n\nFotos incluidas: ${descargadas}\nActividades sin foto o no disponibles: ${sinFoto}\n\nExtrae las fotos directamente en la misma carpeta del Excel.`);
+    } catch (error) {
+      setActivityExportProgress('Descarga de fotos cancelada; no se descargó un ZIP parcial.');
+      alert(error.message || 'No se pudo completar la descarga de fotos.');
+    } finally {
+      _activityPhotoExportInFlight = false;
+      setActivityExportBusy(false);
     }
-    if (!descargadas) { alert('No se encontraron fotografías en las actividades filtradas.'); return; }
-    recordPanelDataUsage('PANEL_ACTIVITY_PHOTO_EXPORT', {
-      records: descargadas,
-      payload: usagePayload,
-      scope: `${_activitiesFiltered.length} actividades del resultado filtrado`,
-    });
-    descargarBlob(await zip.generateAsync({ type: 'blob' }), `fotos_actividades_${new Date().toISOString().slice(0, 10)}.zip`);
-    alert(`✅ ZIP descargado.\n\nFotos incluidas: ${descargadas}\nActividades sin foto o no disponibles: ${sinFoto}`);
   };
 
 
