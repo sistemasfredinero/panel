@@ -83,11 +83,14 @@ test('TTL, actualización forzada y nueva vigencia invalidan coordenadas cachead
   await h.context.loadActivityLocationRecord(record(), { force: true }); assert.equal(h.reads.length, 9);
   await h.context.loadActivityLocationRecord({ ...record(), actualizado_en: 11 }); assert.equal(h.reads.length, 12);
 });
-test('Gerencia Tampico ya no puede Madero ni Chihuahua: ambas denegadas antes de GPS', async () => {
+test('Gerencia Tampico autorizada lee tres hojas de Madero; Chihuahua denegada sin lecturas extra', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com', store: store('MADERO') });
-  await assert.rejects(h.context.loadActivityLocationRecord(record('payment-1', 'MADERO')), /alcance/);
+  const result = await h.context.loadActivityLocationRecord(record('payment-1', 'MADERO'));
+  assert.equal(result.latitud, 22.2); assert.equal(result.longitud, -97.9);
+  const expectedReads = ['gestor_activities/payment-1/latitud', 'gestor_activities/payment-1/longitud', 'gestor_activities/payment-1/plaza'];
+  assert.deepEqual([...h.reads].sort(), expectedReads);
   await assert.rejects(h.context.loadActivityLocationRecord(record('payment-2', 'CHIHUAHUA')), /alcance/);
-  assert.equal(h.reads.length, 0);
+  assert.deepEqual([...h.reads].sort(), expectedReads, 'Chihuahua no inicia ni lectura de plaza ni coordenadas');
 });
 test('Gerencia local no puede abrir el GPS si cambió la plaza canónica', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'CHIHUAHUA', email: 'gerente.chihuahua@fredinero.com', store: store('TAMPICO') });

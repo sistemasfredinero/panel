@@ -262,14 +262,26 @@ test('gerente: validar CANÓNICA sólo matches de ficha; obsoleta fuera alcance 
   assert.equal(await h.window.searchActivities(), true); assert.equal(h.reads.length, before);
 });
 
-test('excepción Tampico–Madero revocada: sólo Tampico y se ignora filtro oculto Madero', async () => {
+test('excepción Tampico–Madero autorizada: 20+20 filas, sin shallow ni selección por DOM oculto', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-  fixture(h, 20, { plaza: 'TAMPICO' }); fixture(h, 20, { plaza: 'MADERO', at: BASE + 1000 }); fixture(h, 20, { plaza: 'CHIHUAHUA', at: BASE + 2000 });
-  await h.window.searchActivities();
-  assert.equal(h.api.data().length, 20); assert.equal(indexReads(h), 1); assert.equal(canonicalReads(h), 20);
+  const tampico = fixture(h, 20, { plaza: 'TAMPICO' }), madero = fixture(h, 20, { plaza: 'MADERO', at: BASE + 1000 });
+  fixture(h, 20, { plaza: 'CHIHUAHUA', at: BASE + 2000 });
+  const expectedIds = [...tampico, ...madero].map(row => row.id).sort();
+  assert.equal(await h.window.searchActivities(), true);
+  assert.equal(h.api.data().length, 40); assert.equal(indexReads(h), 2); assert.equal(canonicalReads(h), 40);
+  assert.deepEqual([...dataIds(h)].sort(), expectedIds);
+  for (const plaza of ['TAMPICO', 'MADERO']) assert.equal(h.api.data().filter(row => row.plaza === plaza).length, 20);
   assert.deepEqual(h.restReads, []);
-  assert.ok(h.reads.filter(r => r.constraints).every(r => /\/TAMPICO$/.test(r.route)));
-  h.node('activityPlaza').value = 'MADERO'; await h.window.searchActivities(); assert.equal(h.api.data().length, 20);
+  assert.deepEqual(h.reads.filter(r => r.constraints).map(r => r.route).sort(), ['activity_summaries/plazas/MADERO', 'activity_summaries/plazas/TAMPICO']);
+  const before = h.reads.length;
+  for (const injected of ['TAMPICO', 'MADERO', 'CHIHUAHUA']) {
+    h.node('activityPlaza').value = injected;
+    assert.equal(await h.window.searchActivities(), true);
+    assert.equal(h.api.currentActivityFilterCriteria().plaza, '');
+    assert.deepEqual([...dataIds(h)].sort(), expectedIds);
+    assert.equal(h.reads.length, before, 'El DOM oculto no cambia firma ni consulta una tercera plaza');
+    assert.deepEqual(h.restReads, []); assert.deepEqual(h.forbidden, []);
+  }
 });
 
 test('all/admin: shallow sólo nombres, plaza fuera catálogo incluida, filtros tipo/rol/usuario/acción sólo ficha; concurrencia <=6', async () => {

@@ -4122,11 +4122,12 @@
     const start = startValue ? new Date(startValue + 'T00:00:00').getTime() : 0;
     const end = endValue ? new Date(endValue + 'T23:59:59.999').getTime() : 0;
     const roles = getSelectedRoleValues('activityRole');
+    const scopedPlazas = activityIsManagerScope() ? prospectSectionPlazas() : null;
     return {
       startValue, endValue, start, end,
       type: normaliseActivityText(document.getElementById('activityType')?.value || ''),
       role: roles.length === 1 ? roles[0] : '', roles,
-      plaza: activityIsManagerScope() ? normaliseActivityText(_activityProfile?.plaza) : normaliseActivityText(document.getElementById('activityPlaza')?.value || ''),
+      plaza: scopedPlazas ? (scopedPlazas.length === 1 ? scopedPlazas[0] : '') : normaliseActivityText(document.getElementById('activityPlaza')?.value || ''),
       userSearch: activityIsManagerScope() ? '' : (document.getElementById('activityUser')?.value || ''),
       actions: new Set(_selectedActivityActionFilters),
     };
@@ -5535,7 +5536,7 @@
   }
 
   function activityIsManagerScope() {
-    // Nombre histórico: ahora toda cuenta fuera del ámbito administrativo se limita a su plaza.
+    // Nombre histórico: toda cuenta no administrativa se limita a su cobertura autorizada.
     return !activityCanManageAll() && !activityIsAdministrative();
   }
 
@@ -5571,7 +5572,7 @@
 
   function isInManagerActivityScope(record) {
     if (!activityIsManagerScope()) return true;
-    // Ni el UID propio, el rol ni coberturas históricas abren otra sucursal.
+    // Sólo el ámbito explícito del perfil; nunca heredar coberturas históricas.
     return prospectSectionPlazas().includes(normaliseActivityText(record.plaza));
   }
 
@@ -5695,7 +5696,7 @@
     applyActivityPlazaAccess();
     const scopeNote = document.getElementById('headerModuleCopy');
     if (activityIsManagerScope()) {
-      scopeNote.textContent = `Sólo se muestran registros, gráficas y agenda de ${_activityProfile.plaza || 'tu plaza'}.`;
+      scopeNote.textContent = `Sólo se muestran registros, gráficas y agenda de ${prospectSectionPlazas().join(' y ') || 'tu plaza'}.`;
     } else {
       scopeNote.textContent = PANEL_HEADER_CONTENT.activities.copy;
     }
@@ -5780,29 +5781,63 @@
     window.closeResponseChartsModal();
   });
 
-  window.loadTodayProspectAppointments = async function(section = '', refresh = false) {
-    const container = document.getElementById('activityTodayAppointments');
-    if (!container) return;
+  window.loadTodayProspectAppointments = async function(section = '', refresh = false, requestedPlaza = '') {
+    const root = document.getElementById('activityTodayAppointments');
+    if (!root) return;
     const user = auth.currentUser;
-    const plaza = normaliseActivityText(_activityProfile?.plaza);
+    const profilePlaza = normaliseActivityText(_activityProfile?.plaza);
     const role = normaliseActivityText(_activityProfile?.rol);
-    if (user?.uid && plaza === 'ADMINISTRATIVO' && (activityCanManageAll() || activityIsAdministrative())) {
-      delete container._todayAgenda;
-      container.innerHTML = '<div style="display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap"><div><strong style="font-size:16px">🗓️ Calendario de Actividades</strong><div style="font-size:13px;margin-top:4px;color:#047857">Selecciona una sucursal en el calendario para consultar únicamente su mes.</div></div><button type="button" class="btn-export" style="background:#0F766E;padding:8px 11px;font-size:12px" onclick="window.openProspectAppointmentsCalendar()">Abrir calendario</button></div>';
+    const uid = String(user?.uid || '');
+    const email = String(user?.email || '').trim().toLowerCase();
+    const allowed = prospectSectionPlazas();
+    const allowedKey = JSON.stringify(allowed);
+    // La agenda no hereda el selector ni coberturas arbitrarias. Sólo esta
+    // excepción explícita comparte las dos plazas validadas por la política.
+    const plazas = role === 'GERENTE' && profilePlaza === 'TAMPICO'
+      && email === TAMPICO_MADERO_MANAGER_EMAIL && allowed.includes('TAMPICO') && allowed.includes('MADERO')
+      ? ['TAMPICO', 'MADERO'] : [profilePlaza];
+    const requested = normaliseActivityText(requestedPlaza);
+    if (requestedPlaza && (!requested || !plazas.includes(requested) || !allowed.includes(requested))) return;
+    if (user?.uid && profilePlaza === 'ADMINISTRATIVO' && (activityCanManageAll() || activityIsAdministrative())) {
+      delete root._todayAgenda;
+      delete root._todayAgendaPlazas;
+      root.innerHTML = '<div style="display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap"><div><strong style="font-size:16px">🗓️ Calendario de Actividades</strong><div style="font-size:13px;margin-top:4px;color:#047857">Selecciona una sucursal en el calendario para consultar únicamente su mes.</div></div><button type="button" class="btn-export" style="background:#0F766E;padding:8px 11px;font-size:12px" onclick="window.openProspectAppointmentsCalendar()">Abrir calendario</button></div>';
       return;
     }
-    if (!user?.uid || !role || !plaza || plaza === 'ADMINISTRATIVO' || !/^[A-Z][A-Z0-9_-]{0,79}$/.test(plaza) || !prospectSectionPlazas().includes(plaza)) {
-      delete container._todayAgenda;
-      container.innerHTML = '<strong>Agenda de hoy</strong><div style="font-size:13px;margin-top:4px;color:#B91C1C">No se pudo validar la sesión, el rol y la plaza para consultar esta agenda.</div>';
+    if (!uid || !role || !profilePlaza || profilePlaza === 'ADMINISTRATIVO' || !/^[A-Z][A-Z0-9_-]{0,79}$/.test(profilePlaza) || !allowed.includes(profilePlaza)) {
+      delete root._todayAgenda;
+      delete root._todayAgendaPlazas;
+      root.innerHTML = '<strong>Agenda de hoy</strong><div style="font-size:13px;margin-top:4px;color:#B91C1C">No se pudo validar la sesión, el rol y la plaza para consultar esta agenda.</div>';
       return;
     }
     const start = new Date(); start.setHours(0, 0, 0, 0);
     const end = new Date(start); end.setHours(23, 59, 59, 999);
     const from = start.getTime(); const to = end.getTime();
     const monthKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`;
-    const uid = String(user.uid);
-    const email = String(user.email || '').trim().toLowerCase();
-    const key = JSON.stringify([uid, email, role, plaza, from]);
+    const contextKey = JSON.stringify([uid, email, role, profilePlaza, allowedKey, plazas, from]);
+    let container = root;
+    let group = null;
+    if (plazas.length > 1) {
+      group = root._todayAgendaPlazas;
+      if (!group || group.key !== contextKey || group.user !== user || plazas.some(value => !root.contains(group.nodes.get(value)))) {
+        delete root._todayAgenda;
+        root.innerHTML = '';
+        group = { key: contextKey, user, nodes: new Map() };
+        root._todayAgendaPlazas = group;
+        plazas.forEach(value => {
+          const node = document.createElement('div');
+          node.style.marginTop = group.nodes.size ? '20px' : '';
+          group.nodes.set(value, node);
+          root.appendChild(node);
+        });
+      }
+      if (!requested) return Promise.all(plazas.map(value => window.loadTodayProspectAppointments(section, refresh, value)));
+      container = group.nodes.get(requested);
+    } else {
+      delete root._todayAgendaPlazas;
+    }
+    const plaza = requested || profilePlaza;
+    const key = JSON.stringify([contextKey, plaza]);
     // Estado ligado al DOM y al contexto, sin nuevas cachés/listeners globales.
     let state = container._todayAgenda;
     if (!state || state.key !== key || state.user !== user) state = null;
@@ -5820,11 +5855,14 @@
 
     function active() {
       const today = new Date(); today.setHours(0, 0, 0, 0);
-      return container._todayAgenda === state && auth.currentUser === user
+      return document.getElementById('activityTodayAppointments') === root
+        && (group ? root._todayAgendaPlazas === group && group.nodes.get(plaza) === container && root.contains(container) : !root._todayAgendaPlazas)
+        && container._todayAgenda === state && auth.currentUser === user
         && String(auth.currentUser?.uid || '') === uid
         && String(auth.currentUser?.email || '').trim().toLowerCase() === email
         && normaliseActivityText(_activityProfile?.rol) === role
-        && normaliseActivityText(_activityProfile?.plaza) === plaza
+        && normaliseActivityText(_activityProfile?.plaza) === profilePlaza
+        && JSON.stringify(prospectSectionPlazas()) === allowedKey
         && prospectSectionPlazas().includes(plaza) && today.getTime() === from;
     }
     function pendingReception(item) {
@@ -5881,10 +5919,10 @@
           : data.loaded ? 'No hay registros en esta proyección para el alcance indicado.' : 'Sin consultar.';
         const error = data.error ? '<p role="alert" style="color:#B91C1C;font-size:12px">No se pudo completar esta consulta. Los datos de este bloque no están completos.</p>' : data.missing ? '<p style="color:#92400E;font-size:12px">La proyección está vacía o no está disponible. No se puede confirmar que incluya todos los registros históricos.</p>' : '';
         const next = (data.hasMore || data.error) && ['recepciones', 'prospecciones'].includes(name)
-          ? `<button type="button" ${data.loading ? 'disabled' : ''} onclick="window.loadTodayProspectAppointments('${name}')" style="padding:7px 10px;cursor:pointer">${data.error ? 'Reintentar consulta' : 'Cargar 10 fichas más'}</button>` : '';
+          ? `<button type="button" ${data.loading ? 'disabled' : ''} onclick="window.loadTodayProspectAppointments('${name}', false, '${plaza}')" style="padding:7px 10px;cursor:pointer">${data.error ? 'Reintentar consulta' : 'Cargar 10 fichas más'}</button>` : '';
         return `<details open style="margin-top:10px;background:#fff;border:1px solid #CBD5E1;border-radius:10px;padding:10px 12px"><summary style="cursor:pointer;font-weight:800">${label}: ${count}</summary>${error}${data.records.length ? `<ul style="list-style:none;padding:0;margin:8px 0">${data.records.map(item => agendaCard(item, name)).join('')}</ul>` : `<p style="font-size:12px">${empty}</p>`}${data.hasMore && data.records.length ? '<p style="font-size:11px;color:#64748B">Lista parcial: quedan fichas por revisar.</p>' : ''}${next}</details>`;
       }).join('');
-      container.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong style="font-size:16px">Agenda de hoy · ${activityText(plaza)}</strong><div style="font-size:13px;margin-top:4px">${activityText(start.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))}</div></div><button type="button" onclick="window.loadTodayProspectAppointments('', true)" style="padding:7px 10px;cursor:pointer">Actualizar agenda</button></div><p style="font-size:12px;color:#475569">Citas y promesas programadas para hoy. Recepciones y prospecciones pendientes al día de hoy, incluidos días anteriores. Sólo fichas ligeras de tu plaza; sin expedientes, fotos ni historias. La cobertura depende de las proyecciones existentes: registros históricos sin ficha o con ficha desactualizada podrían faltar. Esta agenda no verifica el historial completo.</p>${blocks}`;
+      container.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong style="font-size:16px">Agenda de hoy · ${activityText(plaza)}</strong><div style="font-size:13px;margin-top:4px">${activityText(start.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))}</div></div><button type="button" onclick="window.loadTodayProspectAppointments('', true, '${plaza}')" style="padding:7px 10px;cursor:pointer">Actualizar agenda</button></div><p style="font-size:12px;color:#475569">Citas y promesas programadas para hoy. Recepciones y prospecciones pendientes al día de hoy, incluidos días anteriores. Sólo fichas ligeras de ${group ? 'esta plaza autorizada' : 'tu plaza'}; sin expedientes, fotos ni historias. La cobertura depende de las proyecciones existentes: registros históricos sin ficha o con ficha desactualizada podrían faltar. Esta agenda no verifica el historial completo.</p>${blocks}`;
     }
     async function readSource(name) {
       const data = state[name];
@@ -5959,7 +5997,10 @@
   function prospectSectionPlazas() {
     if (activityCanManageAll() || activityIsAdministrative()) return PANEL_PLAZAS;
     const ownPlaza = normaliseActivityText(_activityProfile?.plaza);
-    // La política del panel no hereda plazas_cobertura ni excepciones por correo.
+    // Excepción autorizada: sólo esta Gerencia conserva Tampico y Ciudad Madero.
+    const email = String(auth.currentUser?.email || '').trim().toLowerCase();
+    if (normaliseActivityText(_activityProfile?.rol) === 'GERENTE' && ownPlaza === 'TAMPICO' && email === TAMPICO_MADERO_MANAGER_EMAIL) return ['TAMPICO', 'MADERO'];
+    // No heredar plazas_cobertura ni managedPlazas a las demás cuentas.
     return ownPlaza !== 'ADMINISTRATIVO' && PANEL_PLAZAS.includes(ownPlaza) ? [ownPlaza] : [];
   }
 

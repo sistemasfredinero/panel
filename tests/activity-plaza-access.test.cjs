@@ -159,12 +159,47 @@ test('perfil ausente tampoco hereda poderes de soporte', async () => {
   assert.deepEqual(plain(h.context.prospectSectionPlazas()), []);
   await h.window.exportActivitiesCsv('GENERAL'); h.noIO();
 });
-test('excepción Tampico–Madero revocada e ignora managedPlazas/coberturas históricas', async () => {
+test('Gerencia Tampico conserva TAMPICO y MADERO sin selector ni herramientas administrativas', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-  assert.deepEqual(plain(h.context.prospectSectionPlazas()), ['TAMPICO']);
+  assert.deepEqual(plain(h.context.prospectSectionPlazas()), ['TAMPICO', 'MADERO']);
   assert.equal(h.context.prospectSectionIsPlazaSelector(), false);
-  assert.equal(h.context.isInManagerActivityScope({ plaza: 'MADERO' }), false);
-  await assert.rejects(h.context.resolveActivitySearchSource({ plaza: 'MADERO' }), /alcance|sucursal/i); h.noIO();
+  assert.equal(h.context.isInManagerActivityScope({ plaza: 'MADERO' }), true);
+  assert.equal(h.context.isInManagerActivityScope({ plaza: 'XALAPA' }), false);
+  assert.equal(h.context.activityCanExport(), false); assert.equal(h.context.activityCanUseProspectCalendar(), false);
+  h.apply(); RESTRICTED_IDS.forEach(id => assert.equal(visible(h.node(id)), false, id));
+  h.node('activityPlaza').value = 'XALAPA'; h.node('activityUser').value = 'Usuario exterior';
+  assert.equal(h.criteria().plaza, '', 'sin selector, ambas plazas se consultan automáticamente');
+  assert.equal(h.criteria().userSearch, '');
+  const source = await h.context.resolveActivitySearchSource({ plaza: 'MADERO' });
+  assert.equal(source.path, 'activity_summaries/plazas/MADERO');
+  await assert.rejects(h.context.resolveActivitySearchSource({ plaza: 'XALAPA' }), /alcance|sucursal/i);
+  await h.window.exportActivitiesCsv('GENERAL'); await h.window.downloadFotosActividades();
+  await h.window.openPendingProspectsModal(); h.window.openAnnualFeedbackModal();
+  assert.deepEqual(h.effects, []); h.noIO();
+});
+test('excepción Tampico–Madero normaliza el correo y el perfil, sin aceptar parecidos', () => {
+  const h = harness({ role: ' gerente ', plaza: ' támpico ', email: ' GERENTE.TAMPICO@FREDINERO.COM ' });
+  assert.deepEqual(plain(h.context.prospectSectionPlazas()), ['TAMPICO', 'MADERO']); h.noIO();
+});
+for (const config of [
+  { role: 'LIDER A', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' },
+  { role: 'GERENTE', plaza: 'MADERO', email: 'gerente.tampico@fredinero.com' },
+  { role: 'GERENTE', plaza: 'TAMPICO', email: 'otro.gerente.tampico@fredinero.com' },
+  { role: 'GESTOR', plaza: 'TAMPICO', email: 'cobranza.tampico@fredinero.com' },
+  { role: 'GERENTE', plaza: 'XALAPA', email: 'gerente.xalapa@fredinero.com' },
+]) test(`la excepción no amplía el acceso de ${config.email}/${config.role}/${config.plaza}`, () => {
+  const h = harness(config); assert.deepEqual(plain(h.context.prospectSectionPlazas()), [config.plaza]);
+  assert.equal(h.criteria().plaza, config.plaza); assert.equal(h.context.activityCanExport(), false); h.noIO();
+});
+test('gráficas de Gerencia Tampico incluyen MADERO y excluyen cualquier tercera plaza', () => {
+  const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
+  const rows = ['TAMPICO', 'MADERO', 'XALAPA'].map(plaza => ({ id: plaza, uid: plaza, plaza, tipo: 'GENERAL', rol: 'GESTOR',
+    nombre_usuario: `QA ${plaza}`, gestion_realizada: 'LLAMADA', created_at: new Date(`${DAY}T12:00:00`).getTime() }));
+  h.window.renderActivityPerformanceDashboard(rows);
+  const text = h.node('activityPerformanceContainer').textContent;
+  assert.deepEqual(plain(h.evaluate('_activityPerformanceCollaborators.map(person => person.name).sort()')), ['QA MADERO', 'QA TAMPICO']);
+  assert.match(text, /2 colaborador/); assert.match(text, /TAMPICO/); assert.match(text, /MADERO/); assert.doesNotMatch(text, /XALAPA/);
+  assert.equal(h.node('activityCollaboratorExportButton'), null); h.noIO();
 });
 for (const config of [{ role: 'ADMINISTRATIVO', email: 'administracion@example.invalid' }, { role: 'GESTOR', email: 'soporte@fredinero.com' }]) {
   test(`control administrativo positivo: ${config.role}/${config.email}`, async () => {

@@ -161,16 +161,20 @@ test('captura real de fichas, no actualizado_en, raíz ni push ID con fecha inve
   h.change('activityUser', 'rd'); await h.window.openActivityRoutesMap(); assert.deepEqual(groupIds(h), [rows[3].id]);
   assertSafe(h);
 });
-test('gerente Tampico sólo su plaza: excepción Madero revocada e ignora filtros ocultos inyectados', async () => {
+test('gerente Tampico autorizado: mapa de ambas plazas e ignora filtros ocultos de una o tercera plaza', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-  fixture(h, 4, 20000, { plaza: 'TAMPICO' }); fixture(h, 3, 0, { plaza: 'MADERO', timestampOffset: 1000 });
+  const tampico = fixture(h, 4, 20000, { plaza: 'TAMPICO' }), madero = fixture(h, 3, 0, { plaza: 'MADERO', timestampOffset: 1000 });
+  fixture(h, 2, 0, { plaza: 'CHIHUAHUA', timestampOffset: 2000 });
+  const expectedIds = [...tampico, ...madero].map(row => row.id).sort();
+  const allowedRoutes = ['activity_summaries/plazas/TAMPICO', 'activity_summaries/plazas/MADERO'];
   h.node('activityPlaza').value = ''; await h.window.openActivityRoutesMap();
-  assert.deepEqual(queryReads(h).map(read => read.route), ['activity_summaries/plazas/TAMPICO']);
-  assert.equal(h.shallowReads.length, 0); assert.equal(groupIds(h).length, 4); assertSafe(h);
-  for (const injected of ['MADERO', 'CHIHUAHUA']) {
+  assert.deepEqual(queryReads(h).map(read => read.route), allowedRoutes);
+  assert.equal(h.shallowReads.length, 0); assert.deepEqual(groupIds(h), expectedIds); assert.equal(gpsReads(h).length, 14); assertSafe(h);
+  for (const injected of ['TAMPICO', 'MADERO', 'CHIHUAHUA']) {
     h.change('activityPlaza', injected); await h.window.openActivityRoutesMap();
-    assert.equal(groupIds(h).length, 4); assert.equal(h.api.currentActivityFilterCriteria().plaza, 'TAMPICO');
-    assert.ok(queryReads(h).every(read => read.route === 'activity_summaries/plazas/TAMPICO'));
+    assert.deepEqual(groupIds(h), expectedIds); assert.equal(h.api.currentActivityFilterCriteria().plaza, '');
+    assert.ok(queryReads(h).every(read => allowedRoutes.includes(read.route)));
+    assert.equal(h.shallowReads.length, 0); assertSafe(h);
   }
 });
 test('plaza canónica fuera alcance detiene GPS antes de latitud/longitud', async () => {

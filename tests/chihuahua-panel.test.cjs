@@ -181,11 +181,16 @@ test('GERENTE Chihuahua tiene sólo su plaza, ignora coberturas históricas y no
   await assert.rejects(h.api.resolveActivitySearchSource({ plaza: 'TAMPICO' }), /alcance/);
   assert.equal(h.reads.length, 0);
 });
-test('excepción Tampico–Madero revocada en alcance y fuente por sucursal', async () => {
+test('excepción Tampico–Madero autorizada en alcance y fuente; Chihuahua sigue denegada', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-  assert.deepEqual(plain(h.api.prospectSectionPlazas()), ['TAMPICO']);
-  assert.equal(h.api.isInManagerActivityScope(record('a', { plaza: 'MADERO' })), false);
-  await assert.rejects(h.api.resolveActivitySearchSource({ plaza: 'MADERO' }), /alcance/);
+  assert.deepEqual(plain(h.api.prospectSectionPlazas()), ['TAMPICO', 'MADERO']);
+  assert.deepEqual(JSON.parse(h.api.activityQueryContextKey()).scope, ['TAMPICO', 'MADERO']);
+  for (const plaza of ['TAMPICO', 'MADERO']) {
+    assert.equal(h.api.isInManagerActivityScope(record('a', { plaza })), true);
+    assert.equal((await h.api.resolveActivitySearchSource({ plaza })).path, `activity_summaries/plazas/${plaza}`);
+  }
+  assert.equal(h.api.isInManagerActivityScope(record('b', { plaza: 'CHIHUAHUA' })), false);
+  await assert.rejects(h.api.resolveActivitySearchSource({ plaza: 'CHIHUAHUA' }), /alcance/);
   assert.equal(h.reads.length, 0);
 });
 for (const email of ['admin@example.test', 'soporte@fredinero.com']) {

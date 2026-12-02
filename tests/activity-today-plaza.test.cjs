@@ -1,7 +1,7 @@
 'use strict';
 
 // Ejecuta la función real del panel. Datos, reloj, DOM y RTDB son sintéticos;
-// cualquier lectura fuera de las cuatro proyecciones de la plaza falla.
+// cualquier lectura fuera de las cuatro proyecciones de cada plaza autorizada falla.
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
@@ -20,9 +20,12 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const fixedNow = new Date(2026, 11, 2, 10, 0).getTime();
 const day = new Date(2026, 11, 2).getTime();
 const hour = 60 * 60 * 1000;
-class Clock extends Date {
-  constructor(...args) { super(...(args.length ? args : [fixedNow])); }
-  static now() { return fixedNow; }
+class Element {
+  constructor() { this._innerHTML = ''; this.children = []; this.style = {}; }
+  get innerHTML() { return this._innerHTML + this.children.map(child => child.innerHTML).join(''); }
+  set innerHTML(value) { this._innerHTML = value; this.children = []; }
+  appendChild(child) { this.children.push(child); return child; }
+  contains(child) { return child === this || this.children.some(node => node.contains(child)); }
 }
 function snap(value, key = '') {
   return { key, exists: () => value !== null && value !== undefined, val: () => value == null ? null : plain(value),
@@ -30,19 +33,21 @@ function snap(value, key = '') {
 }
 function harness({ role = 'GESTOR', plaza = 'TAMPICO', email = 'gestor@example.test', uid = 'session-synthetic', store = {}, deferred = false, rejectSource = '' } = {}) {
   const reads = [], usage = [], forbidden = [], waiting = [];
-  const nodes = { activityTodayAppointments: { innerHTML: '', style: {} }, activityPlaza: { value: 'MADERO' }, prospectCalendarPlaza: { value: 'MADERO' } };
+  let now = fixedNow;
+  class Clock extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return now; }
+  }
+  const nodes = { activityTodayAppointments: new Element(), activityPlaza: { value: 'XALAPA' }, prospectCalendarPlaza: { value: 'XALAPA' } };
   const allowedPlaza = String(plaza).trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-  const allowed = [
-    `activity_summaries/calendar/by_plaza/${allowedPlaza}/2026-12/citas`,
-    `activity_summaries/calendar/by_plaza/${allowedPlaza}/2026-12/promesas`,
-    `activity_summaries/open_payment_followups/plazas/${allowedPlaza}`,
-    `activity_summaries/prospect_pages/by_plaza/${allowedPlaza}/PENDIENTES`,
-  ];
+  const allowedPlazas = String(role).trim().toUpperCase() === 'GERENTE' && allowedPlaza === 'TAMPICO'
+    && String(email).trim().toLowerCase() === 'gerente.tampico@fredinero.com' ? ['TAMPICO', 'MADERO'] : [allowedPlaza];
+  const allowed = allowedPlazas.flatMap(value => Object.keys(storeFor(value)));
   const deny = label => () => { forbidden.push(label); throw new Error(`Operación prohibida ${label}`); };
   const context = vm.createContext({
     window: {}, database: {}, Date: Clock, console,
     auth: { currentUser: uid ? { uid, email } : null },
-    document: { getElementById: id => nodes[id] || null },
+    document: { getElementById: id => nodes[id] || null, createElement: () => new Element() },
     ref: (_, route) => { assert.ok(allowed.includes(route), `Ruta prohibida: ${route}`); return { route, constraints: [] }; },
     query: (reference, ...constraints) => ({ route: reference.route, constraints }),
     orderByKey: () => ({ kind: 'key' }), endAt: value => ({ kind: 'end', value }), limitToLast: value => ({ kind: 'last', value }),
@@ -73,14 +78,16 @@ function harness({ role = 'GESTOR', plaza = 'TAMPICO', email = 'gestor@example.t
   vm.runInContext([
     `let _activityProfile = ${JSON.stringify({ rol: role, plaza })};`,
     html.match(/^  const PANEL_PLAZAS = [^\n]+;/m)[0],
+    html.match(/^  const TAMPICO_MADERO_MANAGER_EMAIL = [^\n]+;/m)[0],
     ...['normaliseActivityText', 'activityText', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'prospectSectionPlazas'].map(name => extract('fn', name)),
     extract('action', 'loadTodayProspectAppointments'),
-    `globalThis.api = { profile: value => { _activityProfile = value; }, user: value => { auth.currentUser = value; }, mutateUser: value => Object.assign(auth.currentUser, value) };`,
+    `globalThis.api = { profile: value => { _activityProfile = value; }, user: value => { auth.currentUser = value; }, mutateUser: value => Object.assign(auth.currentUser, value), allowed: value => { prospectSectionPlazas = () => value; } };`,
   ].join('\n\n'), context);
   return { context, api: context.api, window: context.window, reads, usage, forbidden, nodes, allowed,
     markup: () => nodes.activityTodayAppointments.innerHTML,
     release: () => { while (waiting.length) waiting.shift()(); },
-    state: () => nodes.activityTodayAppointments._todayAgenda,
+    tick: milliseconds => { now += milliseconds; },
+    state: plaza => plaza ? nodes.activityTodayAppointments._todayAgendaPlazas?.nodes.get(plaza)?._todayAgenda : nodes.activityTodayAppointments._todayAgenda,
   };
 }
 const item = (name, extra = {}) => ({ plaza: 'TAMPICO', nombre_usuario: 'Responsable sintético', created_at: day - 48 * hour, nombre_prospecto: name, nombre_contacto: name, ...extra });
@@ -100,8 +107,8 @@ test('agenda permanece manual: definirla no lee ni instala listeners/timers', ()
 });
 
 for (const role of ['GERENTE', 'GESTOR', 'GESTOR DE COBRANZA', 'LIDER A', 'LIDER B', 'LIDER C', 'CANJES', 'ADMINISTRATIVO', 'CREDITO Y RIESGO']) {
-  test(`${role} fuera de ADMIN usa sólo perfil propio, no filtros/coberturas/excepción Tampico–Madero`, async () => {
-    const h = harness({ role, plaza: ' támpico ', email: 'gerente.tampico@fredinero.com', store: storeFor() });
+  test(`${role} sin excepción exacta usa sólo perfil propio, no filtros ni coberturas`, async () => {
+    const h = harness({ role, plaza: ' támpico ', email: role === 'GERENTE' ? 'otro.gerente@fredinero.com' : 'gerente.tampico@fredinero.com', store: storeFor() });
     await h.window.loadTodayProspectAppointments();
     assert.equal(h.reads.length, 4); assert.deepEqual(h.reads.map(r => r.route).sort(), h.allowed.slice().sort());
     assert.doesNotMatch(h.markup(), /Abrir calendario|openProspectAppointmentsCalendar|selectProspect|viewActivityDetail|MADERO/);
@@ -233,4 +240,155 @@ test('proyecciones ausentes avisan cobertura histórica no confirmada sin fallba
   assert.match(h.markup(), /No se puede confirmar que incluya todos los registros históricos/);
   assert.match(h.markup(), /registros históricos sin ficha o con ficha desactualizada podrían faltar/);
   assert.doesNotMatch(h.markup(), /No hay citas ni promesas|No hay pendientes/); assert.deepEqual(h.forbidden, []);
+});
+
+const manager = { role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' };
+const dualStore = () => ({ ...storeFor('TAMPICO'), ...storeFor('MADERO') });
+
+for (const email of ['gerente.tampico@fredinero.com', '  GERENTE.TAMPICO@FREDINERO.COM  ']) {
+  test(`excepción exacta normalizada consulta automáticamente ocho fuentes separadas: ${email}`, async () => {
+    const store = dualStore();
+    for (const plaza of ['TAMPICO', 'MADERO']) {
+      const routes = Object.keys(storeFor(plaza));
+      [cita, promesa, recepcion, pendiente].forEach((build, index) => {
+        store[routes[index]] = { a: build(`${plaza} ficha ${index}`, { plaza }),
+          other: build('NO XALAPA', { plaza: 'XALAPA' }), wrong: build('NO plaza cruzada', { plaza: plaza === 'TAMPICO' ? 'MADERO' : 'TAMPICO' }) };
+      });
+    }
+    const h = harness({ ...manager, plaza: ' támpico ', email, store });
+    assert.equal(h.reads.length, 0, 'La agenda sigue siendo manual');
+    await h.window.loadTodayProspectAppointments();
+    assert.equal(h.reads.length, 8); assert.deepEqual(h.reads.map(r => r.route).sort(), h.allowed.slice().sort());
+    assert.equal(h.nodes.activityTodayAppointments.children.length, 2);
+    for (const plaza of ['TAMPICO', 'MADERO']) {
+      const node = h.nodes.activityTodayAppointments._todayAgendaPlazas.nodes.get(plaza);
+      assert.match(node.innerHTML, new RegExp(`Agenda de hoy · ${plaza}`));
+      assert.deepEqual(['citas', 'promesas', 'recepciones', 'prospecciones'].map(name => h.state(plaza)[name].records.length), [1, 1, 1, 1]);
+      for (let index = 0; index < 4; index++) assert.ok(node.innerHTML.includes(`${plaza} ficha ${index}`));
+    }
+    assert.doesNotMatch(h.markup(), /NO XALAPA|NO plaza cruzada|openProspectAppointmentsCalendar|viewActivityDetail|exportActivities|selectProspect|<select/);
+    assert.equal(h.usage.length, 8); assert.deepEqual(h.forbidden, []);
+  });
+}
+
+for (const options of [
+  { role: 'GESTOR' }, { role: 'CANJES' }, { role: 'GERENTE REGIONAL' },
+  { email: 'gerente.tampico+alias@fredinero.com' }, { email: 'gerente.tampico@fredinero.com.evil.test' },
+  { email: 'otra.gerente.tampico@fredinero.com' }, { email: 'gérente.tampico@fredinero.com' },
+  { plaza: 'MADERO' }, { plaza: 'XALAPA' },
+]) {
+  test(`rol/correo/plaza no exactos no adquieren cobertura adicional: ${JSON.stringify(options)}`, async () => {
+    const config = { ...manager, ...options };
+    const h = harness({ ...config, store: storeFor(config.plaza) });
+    await h.window.loadTodayProspectAppointments();
+    assert.equal(h.reads.length, 4); assert.equal(h.nodes.activityTodayAppointments.children.length, 0);
+    assert.ok(h.reads.every(read => Object.keys(storeFor(config.plaza)).includes(read.route)));
+    assert.equal(h.nodes.activityTodayAppointments._todayAgendaPlazas, undefined);
+    assert.doesNotMatch(h.markup(), /openProspectAppointmentsCalendar|<select|viewActivityDetail|exportActivities/);
+  });
+}
+
+for (const requested of ['XALAPA', '../MADERO', 'MADERO/TAMPICO', 'ADMINISTRATIVO', "MADERO');evil();//"]) {
+  test(`tercer argumento falsificado no consulta ni altera el DOM: ${requested}`, async () => {
+    const h = harness({ ...manager, store: dualStore() });
+    const before = h.markup();
+    await h.window.loadTodayProspectAppointments('', false, requested);
+    assert.equal(h.reads.length, 0); assert.equal(h.markup(), before);
+    await h.window.loadTodayProspectAppointments(); const loaded = h.markup();
+    await h.window.loadTodayProspectAppointments('recepciones', true, requested);
+    assert.equal(h.reads.length, 8); assert.equal(h.markup(), loaded);
+  });
+}
+
+test('cuenta ordinaria no puede solicitar Madero por tercer argumento ni mediante coberturas de perfil', async () => {
+  const h = harness({ role: 'GERENTE', email: 'otro@fredinero.com' });
+  h.api.profile({ rol: 'GERENTE', plaza: 'TAMPICO', plazas_cobertura: ['TAMPICO', 'MADERO', 'XALAPA'], managedPlazas: ['MADERO', 'XALAPA'] });
+  await h.window.loadTodayProspectAppointments('', false, 'MADERO');
+  assert.equal(h.reads.length, 0);
+  await h.window.loadTodayProspectAppointments(); assert.equal(h.reads.length, 4);
+  assert.doesNotMatch(h.markup(), /MADERO|XALAPA/);
+});
+
+for (const source of ['recepciones', 'prospecciones']) {
+  test(`${source}: paginar una plaza conserva cursor, DOM y fichas de la otra`, async () => {
+    const store = dualStore();
+    const index = source === 'recepciones' ? 2 : 3;
+    const build = source === 'recepciones' ? recepcion : pendiente;
+    for (const plaza of ['TAMPICO', 'MADERO']) {
+      store[Object.keys(storeFor(plaza))[index]] = Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`row-${String(i).padStart(3, '0')}`, build(`${plaza} fila ${i}`, { plaza })]));
+    }
+    const h = harness({ ...manager, store }); await h.window.loadTodayProspectAppointments();
+    const group = h.nodes.activityTodayAppointments._todayAgendaPlazas;
+    const madero = h.state('MADERO'); const maderoMarkup = group.nodes.get('MADERO').innerHTML;
+    const maderoCursor = madero[source].cursor;
+    assert.equal(h.state('TAMPICO')[source].records.length, 10); assert.equal(madero[source].records.length, 10);
+    assert.ok(group.nodes.get('TAMPICO').innerHTML.includes(`loadTodayProspectAppointments('${source}', false, 'TAMPICO')`));
+    assert.ok(maderoMarkup.includes(`loadTodayProspectAppointments('${source}', false, 'MADERO')`));
+    await h.window.loadTodayProspectAppointments(source, false, 'TAMPICO');
+    assert.equal(h.reads.length, 9); assert.equal(h.state('TAMPICO')[source].records.length, 20);
+    assert.equal(h.state('MADERO'), madero); assert.equal(madero[source].cursor, maderoCursor);
+    assert.equal(group.nodes.get('MADERO').innerHTML, maderoMarkup);
+    await h.window.loadTodayProspectAppointments(source, false, 'MADERO');
+    assert.equal(h.reads.length, 10); assert.equal(h.state('MADERO')[source].records.length, 20);
+    await h.window.loadTodayProspectAppointments(source, false, 'TAMPICO');
+    await h.window.loadTodayProspectAppointments(source, false, 'MADERO');
+    for (const plaza of ['TAMPICO', 'MADERO']) {
+      assert.equal(h.state(plaza)[source].records.length, 23); assert.equal(h.state(plaza)[source].hasMore, false);
+      assert.equal(new Set(h.state(plaza)[source].records.map(row => row.id)).size, 23);
+    }
+    const before = h.reads.length; await h.window.loadTodayProspectAppointments(source, false, 'MADERO');
+    assert.equal(h.reads.length, before);
+    const tampicoState = h.state('TAMPICO'); const tampicoMarkup = group.nodes.get('TAMPICO').innerHTML;
+    await h.window.loadTodayProspectAppointments('', true, 'MADERO');
+    assert.equal(h.reads.length, before + 4); assert.equal(h.state('MADERO')[source].records.length, 10);
+    assert.equal(h.state('TAMPICO'), tampicoState); assert.equal(group.nodes.get('TAMPICO').innerHTML, tampicoMarkup);
+    assert.equal(h.nodes.activityTodayAppointments._todayAgendaPlazas, group);
+  });
+}
+
+test('dos plazas deduplican en vuelo, conservan subcontenedores y TTL de 45 segundos', async () => {
+  const h = harness({ ...manager, store: dualStore(), deferred: true });
+  const first = h.window.loadTodayProspectAppointments(); const second = h.window.loadTodayProspectAppointments();
+  await flush(); assert.equal(h.reads.length, 8);
+  const group = h.nodes.activityTodayAppointments._todayAgendaPlazas;
+  h.release(); await Promise.all([first, second]);
+  h.tick(44_999); await h.window.loadTodayProspectAppointments(); assert.equal(h.reads.length, 8);
+  assert.equal(h.nodes.activityTodayAppointments._todayAgendaPlazas, group);
+  h.tick(1); const expired = h.window.loadTodayProspectAppointments(); await flush();
+  assert.equal(h.reads.length, 16); h.release(); await expired;
+  const refresh = h.window.loadTodayProspectAppointments('', true); await flush();
+  assert.equal(h.reads.length, 24); h.release(); await refresh;
+  assert.equal(h.nodes.activityTodayAppointments._todayAgendaPlazas, group);
+});
+
+for (const change of ['logout', 'uid', 'email', 'role', 'plaza', 'scope', 'day', 'root', 'children']) {
+  test(`dos plazas descartan resultados y telemetría tardíos al cambiar ${change}`, async () => {
+    const store = dualStore();
+    for (const plaza of ['TAMPICO', 'MADERO']) store[Object.keys(storeFor(plaza))[0]] = { a: cita('NO MOSTRAR RESPUESTA OBSOLETA', { plaza }) };
+    const h = harness({ ...manager, store, deferred: true });
+    const pending = h.window.loadTodayProspectAppointments(); await flush(); assert.equal(h.reads.length, 8);
+    if (change === 'logout') h.api.user(null);
+    if (change === 'uid') h.api.mutateUser({ uid: 'other-user' });
+    if (change === 'email') h.api.mutateUser({ email: 'other@example.test' });
+    if (change === 'role') h.api.profile({ rol: 'CANJES', plaza: 'TAMPICO' });
+    if (change === 'plaza') h.api.profile({ rol: 'GERENTE', plaza: 'MADERO' });
+    if (change === 'scope') h.api.allowed(['TAMPICO']);
+    if (change === 'day') h.tick(24 * hour);
+    if (change === 'root') h.nodes.activityTodayAppointments = new Element();
+    if (change === 'children') h.nodes.activityTodayAppointments.innerHTML = 'Agenda cerrada';
+    const before = h.markup(); h.release(); await pending;
+    assert.equal(h.markup(), before); assert.doesNotMatch(h.markup(), /NO MOSTRAR/); assert.equal(h.usage.length, 0);
+  });
+}
+
+test('reemplazar subcontenedores invalida los antiguos y permite una nueva consulta sin duplicar la nueva en vuelo', async () => {
+  const h = harness({ ...manager, store: dualStore(), deferred: true });
+  const old = h.window.loadTodayProspectAppointments(); await flush();
+  const oldGroup = h.nodes.activityTodayAppointments._todayAgendaPlazas;
+  h.nodes.activityTodayAppointments.innerHTML = 'Reabierta';
+  const current = h.window.loadTodayProspectAppointments(); const duplicate = h.window.loadTodayProspectAppointments();
+  await flush(); assert.equal(h.reads.length, 16);
+  assert.notEqual(h.nodes.activityTodayAppointments._todayAgendaPlazas, oldGroup);
+  h.release(); await Promise.all([old, current, duplicate]);
+  assert.equal(h.usage.length, 8, 'Las respuestas de los nodos viejos no registran telemetría');
 });

@@ -261,17 +261,23 @@ test('gerente no sustituye cobertura de plazas por UID no validado ni perfil de 
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO' });
   h.auth.currentUser.email = 'gerente.tampico@fredinero.com';
   const rows = fixture(h, 2207); delete h.store.activity_summaries;
-  rows[0].plaza = 'MADERO';
-  h.store.users = { target: { nombre_completo: 'José Díaz', correo: 'jose@example.test' } };
+  rows[0].plaza = 'MADERO'; rows[1].plaza = 'TAMPICO'; rows[2].plaza = 'CHIHUAHUA';
+  h.store.users = { target: { nombre_completo: 'José Díaz', correo: 'jose@example.test', plaza: 'CHIHUAHUA' } };
   h.node('activityUser').value = 'José Díaz'; h.node('activityPlaza').value = 'MADERO';
+  assert.deepEqual(JSON.parse(h.api.activityQueryContextKey()).scope, ['TAMPICO', 'MADERO']);
+  assert.equal(h.api.currentActivityFilterCriteria().plaza, '', 'El DOM oculto no selecciona una de las dos plazas');
+  assert.equal(h.api.currentActivityFilterCriteria().userSearch, '', 'El usuario oculto no sustituye el alcance por UID');
   assert.equal(await h.searchAnalysisPage(), true);
+  // La fuente candidata legacy sigue siendo la plaza del perfil; el contexto conserva ambas.
   assert.equal(h.api.page().sourcePath, 'activity_summaries/plazas/TAMPICO');
   assert.equal(h.api.page().scanned, 102); assert.equal(h.api.page().hasMore, true);
   assert.ok(!h.reads.some(read => read === 'notice_directory/by_uid' || typeof read === 'string' && read.startsWith('users/') || read.route?.startsWith('activity_summaries/users/')));
   assert.ok(!h.restReads.includes('users'));
   const all = await h.api.loadActivityAnalysisData();
-  assert.deepEqual(ids(all), ids(rows.filter(row => row.plaza === 'TAMPICO')));
-  assert.ok(leaves(h).every(route => h.store.gestor_activities[route.split('/')[1]]?.plaza === 'TAMPICO' || route.endsWith('/plaza')));
+  assert.deepEqual(ids(all), ids([rows[0], rows[1]]), 'Madero y Tampico sí; ninguna tercera plaza aunque el directorio la sugiera');
+  assert.ok(leaves(h).every(route => ['TAMPICO', 'MADERO'].includes(h.store.gestor_activities[route.split('/')[1]]?.plaza) || route.endsWith('/plaza')));
+  assert.ok(!h.reads.some(read => read === 'notice_directory/by_uid' || typeof read === 'string' && read.startsWith('users/') || read.route?.startsWith('activity_summaries/users/')));
+  assert.ok(!h.restReads.includes('users')); assert.deepEqual(h.forbidden, []);
 });
 
 test('índice UID candidato denegado: fallback general acotado y sin reintentos automáticos', async () => {
