@@ -13,7 +13,7 @@ function harness(read = async route => ({ val: () => route.endsWith('/rol') ? 'A
   const nodes = new Map(), reads = [], rendered = [];
   let authCallback, invalidations = 0, distributorResets = 0;
   const node = id => {
-    if (!nodes.has(id)) nodes.set(id, { style: { display: 'block' }, classList: { remove: value => { nodes.get(id).removed = value; } }, reset() {} });
+    if (!nodes.has(id)) nodes.set(id, { style: { display: 'block' }, classList: { remove: value => { nodes.get(id).removed = value; } }, removeAttribute() {}, reset() {} });
     return nodes.get(id);
   };
   const context = vm.createContext({
@@ -27,7 +27,8 @@ function harness(read = async route => ({ val: () => route.endsWith('/rol') ? 'A
     resetSupportNoticeDirectory() {}, resetSupportNoticeSetup() {}, panelNotices: { flush: async () => {} },
     _supportDistributorsController: { reset() { distributorResets++; } },
     recordPanelDataUsage() {},
-    applyPanelRoleAccess() {}, applyRequestManagementAccess() {}, applyPrivacyAdminAccess() {}, setDefaultDates() {},
+    // El callback real de Auth ahora oculta los controles de Actividades al limpiar la sesión.
+    applyActivityPlazaAccess() {}, applyPanelRoleAccess() {}, applyRequestManagementAccess() {}, applyPrivacyAdminAccess() {}, setDefaultDates() {},
     setPanelHeader: name => rendered.push({ name, user: context.auth.currentUser.uid, profile: context._panelProfile }),
   });
   vm.runInContext('const PANEL_SESSION_PROFILE_TTL_MS=300000;let _panelSessionProfileCache=null;let _panelSessionProfileGeneration=0;\n' + ['normaliseActivityText', 'resetPanelSessionProfile', 'loadPanelSessionProfile'].map(fn).join('\n') + '\n' + callback[0], context);

@@ -19,7 +19,7 @@ function decl(name) {
   const match = html.match(new RegExp(`^  (?:const|let) ${name} = (?:[^\\n]+;|[\\s\\S]*?^  [^\\n]*;)`, 'm'));
   assert.ok(match, name); return match[0];
 }
-const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityAnalysisPreview', 'activityRecordPath', 'loadActivityTextPage', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles', 'consolidateActivityExportProspects', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'buildActivityDisplayItems', 'cancelActivityDirectLoad', 'resetActivityDirectCache', 'activityDirectReadPlazas', 'activityDirectProjectSummary', 'activityDirectUpdateStatus', 'activityGetDirectEntry', 'activityDirectScanRound', 'activityEnsureDirectRecords', 'activityDirectConsolidateRecords', 'activityRoutesSdkRead'];
+const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityAnalysisPreview', 'activityRecordPath', 'loadActivityTextPage', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport', 'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles', 'consolidateActivityExportProspects', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'buildActivityDisplayItems', 'cancelActivityDirectLoad', 'resetActivityDirectCache', 'activityDirectReadPlazas', 'activityDirectProjectSummary', 'activityDirectUpdateStatus', 'activityGetDirectEntry', 'activityDirectScanRound', 'activityEnsureDirectRecords', 'activityDirectConsolidateRecords', 'activityRoutesSdkRead'];
 NAMES.push('activityReadDisplayRootIdentity', 'activityResolveDirectDisplayAuthors');
 NAMES.push('estimateDataUsageBytes');
 NAMES.push('loadActivityRangeAnalysisData');
@@ -30,7 +30,8 @@ function snapshot(value, key = '') {
     for (const [id, row] of Object.entries(value || {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) if (callback(snapshot(row, id)) === true) break;
   } };
 }
-function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', deny, delay = 0, beforeRead, realRender = false, allowResponseReads = false } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'CHIHUAHUA', email = 'admin@example.test', deny, delay = 0, beforeRead, realRender = false, allowResponseReads = false } = {}) {
   const store = { gestor_activities: {}, activity_summaries: { plazas: {} } };
   const reads = [], restReads = [], usage = [], alerts = [], nodes = {}, events = {}, forbidden = [];
   let time = Date.now(), inFlight = 0, maxInFlight = 0, cancellations = 0, renders = 0;
@@ -252,22 +253,22 @@ test('gerente: validar CANÓNICA sólo matches de ficha; obsoleta fuera alcance 
   h.store.activity_summaries.plazas.CHIHUAHUA[rows[1].id].correo_usuario = 'other@example.test';
   h.store.activity_summaries.plazas.CHIHUAHUA[rows[2].id].plaza = 'TAMPICO';
   await h.window.searchActivities();
-  assert.deepEqual(dataIds(h), [rows[3].id]);
-  assert.equal(canonicalReads(h), 2); assert.equal(h.restReads.length, 0);
+  assert.deepEqual(dataIds(h), [rows[3].id, rows[1].id]); // Buscar usuario está oculto y se ignora para sucursales.
+  assert.equal(canonicalReads(h), 3); assert.equal(h.restReads.length, 0);
   assert.equal(h.api.page().directEntry.seen.has(rows[0].id), false);
   assert.equal(h.api.page().directEntry.seen.has(rows[2].id), false);
   assert.match(h.api.page().statusText, /excluida/);
   h.node('activityPlaza').value = 'TAMPICO'; const before = h.reads.length;
-  assert.equal(await h.window.searchActivities(), false); assert.equal(h.reads.length, before);
+  assert.equal(await h.window.searchActivities(), true); assert.equal(h.reads.length, before);
 });
 
-test('cobertura única gerente Tampico–Madero: ambas plazas autorizadas, filtro plaza conserva scope', async () => {
+test('excepción Tampico–Madero revocada: sólo Tampico y se ignora filtro oculto Madero', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
   fixture(h, 20, { plaza: 'TAMPICO' }); fixture(h, 20, { plaza: 'MADERO', at: BASE + 1000 }); fixture(h, 20, { plaza: 'CHIHUAHUA', at: BASE + 2000 });
   await h.window.searchActivities();
-  assert.equal(h.api.data().length, 40); assert.equal(indexReads(h), 2); assert.equal(canonicalReads(h), 40);
+  assert.equal(h.api.data().length, 20); assert.equal(indexReads(h), 1); assert.equal(canonicalReads(h), 20);
   assert.deepEqual(h.restReads, []);
-  assert.ok(h.reads.filter(r => r.constraints).every(r => /\/(TAMPICO|MADERO)$/.test(r.route)));
+  assert.ok(h.reads.filter(r => r.constraints).every(r => /\/TAMPICO$/.test(r.route)));
   h.node('activityPlaza').value = 'MADERO'; await h.window.searchActivities(); assert.equal(h.api.data().length, 20);
 });
 

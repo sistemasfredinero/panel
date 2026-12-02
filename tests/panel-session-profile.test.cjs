@@ -54,7 +54,8 @@ test('UID inválido o sesión ausente bloquean antes de cualquier solicitud', as
 test('Auth, Actividades y calendario utilizan la proyección mínima sin lecturas integrales del operador', () => {
   assert.match(html, /profile = await loadPanelSessionProfile\(user\)/);
   assert.match(html, /const profile = await loadPanelSessionProfile\(sessionUser\)/);
-  assert.match(html, /_activityProfile = await loadPanelSessionProfile\(\)/);
+  // El módulo valida la proyección antes de aplicar el acceso por plaza.
+  assert.match(html, /_activityProfile = profile/);
   assert.ok(!html.includes('get(ref(database, `users/${auth.currentUser.uid}`))'));
   assert.ok(!html.includes('get(ref(database, `users/${user.uid}`))'));
 });

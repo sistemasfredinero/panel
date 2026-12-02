@@ -12,17 +12,18 @@ const DAY = '2026-11-15', END = '2026-11-17', BASE = new Date(`${DAY}T10:00:00`)
 function fn(name) { const match = html.match(new RegExp(`^  (?:async )?function ${name}\\([^\\n]*\\) \\{(?:[^\\n]*\\}$|\\n[\\s\\S]*?^  \\})`, 'm')); assert.ok(match, name); return match[0]; }
 function action(name) { const match = html.match(new RegExp(`^  window\\.${name} = (?:async )?function\\([^\\n]*\\) \\{(?:[^\\n]*\\};$|\\n[\\s\\S]*?^  \\};)`, 'm')); assert.ok(match, name); return match[0]; }
 function declaration(name) { const match = html.match(new RegExp(`^  (?:const|let) ${name} = (?:[^\\n]+;|[\\s\\S]*?^  [^\\n]*;)`, 'm')); assert.ok(match, name); return match[0]; }
-const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'estimateDataUsageBytes', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityRecordPath', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'cancelActivityRoutesLoad', 'resetActivityRoutesCache', 'activityRoutesCapturedTimestamp', 'activityRoutesMatchesUser', 'activityRoutesMatchesCriteria', 'activityRoutesSdkRead', 'activityRoutesReadPlazas', 'loadActivityRoutesData', 'activityLocationContextKey', 'resetActivityLocationCache', 'hasActivityLocationCoordinates', 'loadActivityLocationRecord', 'loadActivityLocationRecords', 'validCoordinates', 'activityDateInput', 'activityRouteIdentity', 'activityRouteManagement', 'activityRoutesVisibility', 'activityRouteColor', 'distanceInMeters', 'calculateActivityRouteMetrics', 'buildActivityRouteGroups', 'renderEmptyActivityRoutesMap'];
+const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'estimateDataUsageBytes', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityRecordPath', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport', 'isInManagerActivityScope', 'prospectSectionPlazas', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'cancelActivityRoutesLoad', 'resetActivityRoutesCache', 'activityRoutesCapturedTimestamp', 'activityRoutesMatchesUser', 'activityRoutesMatchesCriteria', 'activityRoutesSdkRead', 'activityRoutesReadPlazas', 'loadActivityRoutesData', 'activityLocationContextKey', 'resetActivityLocationCache', 'hasActivityLocationCoordinates', 'loadActivityLocationRecord', 'loadActivityLocationRecords', 'validCoordinates', 'activityDateInput', 'activityRouteIdentity', 'activityRouteManagement', 'activityRoutesVisibility', 'activityRouteColor', 'distanceInMeters', 'calculateActivityRouteMetrics', 'buildActivityRouteGroups', 'renderEmptyActivityRoutesMap'];
 const STATES = ['ACTIVITY_RESULTS_PAGE_SIZE', 'FIREBASE_PUSH_ID_CHARS', 'PANEL_PLAZAS', 'TAMPICO_MADERO_MANAGER_EMAIL', 'ACTIVITY_QUERY_TTL_MS', '_activityQueryEntries', '_activityMetadataCache', '_activityQueryGeneration', '_activityQueryContext', '_activityLightReads', '_activityLightWaiters', '_activityUserDirectory', '_activityPageSession', '_activityAnalysisData', '_activityAnalysisSignature', '_activityDetailCache', 'ACTIVITY_LOCATION_CACHE_TTL_MS', 'ACTIVITY_LOCATION_CACHE_MAX', '_activityLocationCache', '_activityLocationGeneration', '_activityRouteLoadRevision', 'ACTIVITY_ROUTE_COLORS', 'ACTIVITY_ROUTES_COVERAGE_MESSAGE', 'ACTIVITY_ROUTES_FIELDS', '_activityRoutesCache', '_activityRoutesPending', '_activityRoutesGeneration', '_activityRouteController'];
 function snapshot(value, key = '') { return { key, exists: () => value != null, val: () => value == null ? null : plain(value), forEach(callback) { for (const [id, row] of Object.entries(value || {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) if (callback(snapshot(row, id)) === true) break; } }; }
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
-function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email, beforeRead, denyShallow = false, denyIndex = false } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'CHIHUAHUA', email, beforeRead, denyShallow = false, denyIndex = false } = {}) {
   const store = {}, reads = [], shallowReads = [], usage = [], forbidden = [], renderCalls = [], events = {};
   let context, active = 0, maximum = 0, now = 100_000, stopped = 0;
   const nodes = {};
   const node = id => nodes[id] ||= { id, value: '', innerHTML: '', textContent: '', style: {}, dataset: {}, active: false, classList: { add() { node(id).active = true; }, remove() { node(id).active = false; } } };
   node('activityStartDate').value = DAY; node('activityEndDate').value = END;
-  node('activityPlaza').value = plaza;
+  node('activityPlaza').value = role === 'ADMINISTRATIVO' ? 'CHIHUAHUA' : plaza;
   const deny = operation => () => { forbidden.push(operation); throw new Error(`Prohibido ${operation}`); };
   const auth = { currentUser: { uid: 'offline-synthetic', email: email || (role === 'GERENTE' ? 'gerente.chihuahua@example.test' : 'admin@example.test'), getIdToken: async () => 'synthetic-token' } };
   const readValue = request => {
@@ -160,14 +161,17 @@ test('captura real de fichas, no actualizado_en, raíz ni push ID con fecha inve
   h.change('activityUser', 'rd'); await h.window.openActivityRoutesMap(); assert.deepEqual(groupIds(h), [rows[3].id]);
   assertSafe(h);
 });
-test('gerente Tampico–Madero, Todas y seleccionado: nunca índice UID propio ni plazas ajenas', async () => {
+test('gerente Tampico sólo su plaza: excepción Madero revocada e ignora filtros ocultos inyectados', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-  const a = fixture(h, 4, 20000, { plaza: 'TAMPICO' }); const b = fixture(h, 3, 0, { plaza: 'MADERO', timestampOffset: 1000 }); fixture(h, 2, 0, { plaza: 'CHIHUAHUA', timestampOffset: 2000 });
+  fixture(h, 4, 20000, { plaza: 'TAMPICO' }); fixture(h, 3, 0, { plaza: 'MADERO', timestampOffset: 1000 });
   h.node('activityPlaza').value = ''; await h.window.openActivityRoutesMap();
-  assert.deepEqual(queryReads(h).map(read => read.route).sort(), ['activity_summaries/plazas/MADERO', 'activity_summaries/plazas/TAMPICO']);
-  assert.equal(h.shallowReads.length, 0); assert.equal(groupIds(h).length, 7); assertSafe(h);
-  h.change('activityPlaza', 'MADERO'); await h.window.openActivityRoutesMap(); assert.equal(groupIds(h).length, 3);
-  h.change('activityPlaza', 'CHIHUAHUA'); const before = h.reads.length; await h.window.openActivityRoutesMap(); assert.equal(h.reads.length, before); assert.match(h.node('activityRoutesMap').innerHTML, /alcance del gerente/);
+  assert.deepEqual(queryReads(h).map(read => read.route), ['activity_summaries/plazas/TAMPICO']);
+  assert.equal(h.shallowReads.length, 0); assert.equal(groupIds(h).length, 4); assertSafe(h);
+  for (const injected of ['MADERO', 'CHIHUAHUA']) {
+    h.change('activityPlaza', injected); await h.window.openActivityRoutesMap();
+    assert.equal(groupIds(h).length, 4); assert.equal(h.api.currentActivityFilterCriteria().plaza, 'TAMPICO');
+    assert.ok(queryReads(h).every(read => read.route === 'activity_summaries/plazas/TAMPICO'));
+  }
 });
 test('plaza canónica fuera alcance detiene GPS antes de latitud/longitud', async () => {
   const h = harness({ role: 'GERENTE' }); const rows = fixture(h, 1); h.store.gestor_activities[rows[0].id].plaza = 'TAMPICO';
@@ -205,7 +209,7 @@ test('caché de mapa máximo3 TTL5min separado por identidad/rol/plaza/criterios
   for (const text of ['bere', 'rd', 'nadie']) { h.node('activityUser').value = text; await h.api.loadActivityRoutesData(); }
   assert.equal(h.api.state().cacheSize, 3); h.advance(300001); await h.api.loadActivityRoutesData(); assert.equal(h.api.state().cacheSize, 1);
   h.auth.currentUser.uid = 'other-synthetic'; await h.api.loadActivityRoutesData(); assert.equal(h.api.state().cacheSize, 1);
-  h.api.profile().rol = 'GERENTE'; await h.api.loadActivityRoutesData(); assert.equal(h.api.state().cacheSize, 1);
+  h.api.profile().rol = 'GERENTE'; h.api.profile().plaza = 'CHIHUAHUA'; await h.api.loadActivityRoutesData(); assert.equal(h.api.state().cacheSize, 1);
   h.auth.currentUser = null; h.api.invalidateActivityQueryCache(); assert.equal(h.api.state().cacheSize, 0); assert.equal(h.api.state().pending, 0); assertSafe(h);
 });
 test('proyección de fichas descarta nested/historia/medios/contacto y force directo recarga índice', async () => {

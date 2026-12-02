@@ -97,6 +97,7 @@ function base({ ui = false, extras = {}, code = '' } = {}) {
   class SyntheticEvent { constructor(type, options = {}) { this.type = type; this.bubbles = !!options.bubbles; } }
   const document = { getElementById: id => nodes[id] || (ROLE_IDS.includes(id) ? node(id) : node(id)), querySelectorAll: () => [], addEventListener() {} };
   const context = vm.createContext({ console, Date, Blob, AbortController, TextEncoder, Event: SyntheticEvent, window: {}, document,
+    activityIsManagerScope: () => false,
     database: {}, auth: { currentUser: { uid: 'actor', email: 'admin@example.test' } },
     get: deny('get'), fetch: deny('fetch'), set: deny('set'), update: deny('update'), remove: deny('remove'), push: deny('push'),
     onValue: deny('onValue'), setInterval: deny('setInterval'), ...extras,

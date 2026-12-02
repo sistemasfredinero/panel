@@ -29,7 +29,8 @@ function optionsFor(id) {
 function snapshot(value, key = '') {
   return { key, exists: () => value != null && Object.keys(value).length > 0, val: () => value == null ? null : plain(value), forEach: cb => Object.entries(value || {}).forEach(([id, row]) => cb(snapshot(row, id))) };
 }
-function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', store = {}, annual = false } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'CHIHUAHUA', email = 'admin@example.test', store = {}, annual = false } = {}) {
   const reads = [], shallowReads = [], usage = [], alerts = [], forbidden = [], nodes = {};
   const node = id => nodes[id] ||= { value: '', textContent: '', innerHTML: '', style: {}, options: [], classList: { add() {}, remove() {} }, addEventListener() {}, querySelectorAll() { return []; } };
   for (const id of ['filtroPlaza', 'activityPlaza', 'annualFeedbackPlaza', 'vpPlaza']) {
@@ -85,7 +86,7 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
     XLSX: { utils: { aoa_to_sheet: rows => ({ rows: plain(rows) }) } },
     set: deny('set'), update: deny('update'), remove: deny('remove'), push: deny('push'), fetch: deny('fetch'), onValue: deny('onValue'), setInterval: deny('setInterval'),
   });
-  const names = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'branchKey', 'activityText', 'activityCategory', 'activityCategoryLabel', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityRecordPath', 'loadFullActivityRecord', 'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'prospectSectionIsPlazaSelector', 'calendarAllowedPlazas', 'activityCanUseProspectCalendar', 'renderProspectPlazaControls', 'renderProspectCalendarPlazaControls', 'loadProspectCalendar', 'activityCalendarEvents', 'prospectWorkflowStage', 'annualFeedbackPreview', 'loadAnnualFeedbackActivities', 'annualFeedbackWorksheet', 'annualFeedbackRole', 'renderStats', 'renderCards', 'filterAndRender', 'validCoordinates', 'renderTripRoutesReport', 'distanceInMeters', 'formatRecordDateTime', 'escapeMapHtml', 'renderOutsideBranchReport', 'supportNoticeProfile', 'supportNoticeKey', 'supportNoticeLabel', 'managerProfilePlazas', 'buildSupportNoticeDirectory', 'buildActivitySummary', 'cleanActivitySummaryValue'];
+  const names = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'branchKey', 'activityText', 'activityCategory', 'activityCategoryLabel', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityRecordPath', 'loadFullActivityRecord', 'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport', 'isInManagerActivityScope', 'prospectSectionPlazas', 'prospectSectionIsPlazaSelector', 'calendarAllowedPlazas', 'activityCanUseProspectCalendar', 'renderProspectPlazaControls', 'renderProspectCalendarPlazaControls', 'loadProspectCalendar', 'activityCalendarEvents', 'prospectWorkflowStage', 'annualFeedbackPreview', 'loadAnnualFeedbackActivities', 'annualFeedbackWorksheet', 'annualFeedbackRole', 'renderStats', 'renderCards', 'filterAndRender', 'validCoordinates', 'renderTripRoutesReport', 'distanceInMeters', 'formatRecordDateTime', 'escapeMapHtml', 'renderOutsideBranchReport', 'supportNoticeProfile', 'supportNoticeKey', 'supportNoticeLabel', 'managerProfilePlazas', 'buildSupportNoticeDirectory', 'buildActivitySummary', 'cleanActivitySummaryValue'];
   const constants = ['PANEL_PLAZAS', 'TAMPICO_MADERO_MANAGER_EMAIL', 'ANNUAL_FEEDBACK_PLAZAS', 'ANNUAL_FEEDBACK_ROLES', 'ACTIVITY_RESULTS_PAGE_SIZE', 'PROSPECT_SECTION_PAGE_SIZE', 'PROSPECT_SECTION_DEFINITIONS', 'FIREBASE_PUSH_ID_CHARS', 'PROSPECT_CALENDAR_COLORS', 'PROSPECT_WORKFLOW_COLORS', 'PROSPECT_WORKFLOW_LABELS', 'BRANCH_MAP_COLORS', 'BRANCH_CENTERS', 'OUTSIDE_BRANCH_RADIUS_METERS', 'SUPPORT_NOTICE_FIELDS', 'ACTIVITY_SUMMARY_FIELDS'];
   names.push('activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'buildActivityDisplayItems', 'activityQueryContextKey', 'activityFilterSignature', 'prospectColor', 'prospectWorkflowLabel', 'activityBoardAction', 'activityBoardDateLabel', 'activityBoardMovementLabel', 'activityBoardTimeline', 'renderActivityBoardCard', 'renderActivityBoard');
   if (annual) {
@@ -93,6 +94,8 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@
     names.push('activityEnsureQueryContext', 'invalidateActivityQueryCache', 'activityBoundedRead', 'activityCachedKeys',
       'estimateDataUsageBytes', 'resetAnnualFeedbackState', 'loadAnnualFeedbackMembers');
   }
+  // Contexto estable del fixture; annual carga el helper real junto con su estado.
+  if (!annual) context.activityEnsureQueryContext = () => context.activityQueryContextKey();
   vm.runInContext([
     ...constants.map(constant), ...names.map(fn),
     'const _activityBoardItems = new Map(); let _activityBoardContext = "";',
@@ -178,12 +181,12 @@ test('GERENTE Chihuahua tiene sólo su plaza, ignora coberturas históricas y no
   await assert.rejects(h.api.resolveActivitySearchSource({ plaza: 'TAMPICO' }), /alcance/);
   assert.equal(h.reads.length, 0);
 });
-test('única excepción Tampico–Madero se conserva en alcance/calendario y consultas por sucursal', async () => {
+test('excepción Tampico–Madero revocada en alcance y fuente por sucursal', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-  assert.deepEqual(plain(h.api.prospectSectionPlazas()), ['TAMPICO', 'MADERO']);
-  assert.equal(h.api.isInManagerActivityScope(record('a', { plaza: 'MADERO' })), true);
-  assert.equal(h.api.isInManagerActivityScope(record('b')), false);
-  assert.equal((await h.api.resolveActivitySearchSource({ plaza: 'MADERO' })).path, 'activity_summaries/plazas/MADERO');
+  assert.deepEqual(plain(h.api.prospectSectionPlazas()), ['TAMPICO']);
+  assert.equal(h.api.isInManagerActivityScope(record('a', { plaza: 'MADERO' })), false);
+  await assert.rejects(h.api.resolveActivitySearchSource({ plaza: 'MADERO' }), /alcance/);
+  assert.equal(h.reads.length, 0);
 });
 for (const email of ['admin@example.test', 'soporte@fredinero.com']) {
   test(`ADMINISTRATIVO/Soporte conserva todas las plazas e índice Chihuahua: ${email}`, async () => {
@@ -227,7 +230,7 @@ test('registros de actividades y contadores renderizan Chihuahua sin evidencia e
 test('fichas de Chihuahua preservan 10+1 y no pierden la undécima ficha al avanzar', async () => {
   const rows = Object.fromEntries(Array.from({ length: 21 }, (_, i) => { const id = `case-${String(i).padStart(3, '0')}`; return [id, record(id, { tipo: 'PROSPECCION' })]; }));
   const store = { activity_summaries: { prospect_pages: { by_plaza: { CHIHUAHUA: { PENDIENTES: rows } } } } };
-  const h = harness({ store, role: 'GERENTE' }); h.api.setPlazas('CHIHUAHUA');
+  const h = harness({ store }); h.api.setPlazas('CHIHUAHUA');
   await h.window.loadProspectSection('PENDIENTES'); assert.equal(h.api.section('PENDIENTES').records.length, 10);
   await h.window.loadProspectSection('PENDIENTES'); assert.equal(h.api.section('PENDIENTES').records.length, 20);
   await h.window.loadProspectSection('PENDIENTES');
@@ -236,20 +239,21 @@ test('fichas de Chihuahua preservan 10+1 y no pierden la undécima ficha al avan
 });
 test('fichas descartan índice inconsistente de otra plaza y no cargan expediente/fotos', async () => {
   const store = { activity_summaries: { prospect_pages: { by_plaza: { CHIHUAHUA: { ALTAS: { a: record('a', { plaza: ' chihuahua ' }), b: record('b', { plaza: 'TAMPICO' }) } } } } } };
-  const h = harness({ store, role: 'GERENTE' }); h.api.setPlazas('CHIHUAHUA'); await h.window.loadProspectSection('ALTAS');
+  const h = harness({ store }); h.api.setPlazas('CHIHUAHUA'); await h.window.loadProspectSection('ALTAS');
   assert.equal(h.api.section('ALTAS').records.length, 1); assert.equal(h.api.section('ALTAS').records[0].id, 'a'); assert.equal(h.reads.length, 1);
 });
 test('calendario mensual Chihuahua consulta sólo citas/promesas del mes y descarta otra plaza/canceladas/comprobadas', async () => {
   const citations = { a: record('a', { tipo: 'PROSPECCION', se_agenda_cita: true, cita_timestamp: Date.now() }), b: record('b', { tipo: 'PROSPECCION', se_agenda_cita: true, plaza: 'TAMPICO' }), c: record('c', { tipo: 'PROSPECCION', se_agenda_cita: true, estado_cita: 'CANCELADA' }) };
   const promises = { d: record('d', { tipo: 'COBRANZA', gestion_realizada: 'PROMESA DE PAGO', promesa_timestamp: Date.now() }), e: record('e', { tipo: 'COBRANZA', gestion_realizada: 'PROMESA DE PAGO', estado_seguimiento_pago: 'COMPROBADO' }) };
   const store = { activity_summaries: { calendar: { by_plaza: { CHIHUAHUA: { '2026-11': { citas: citations, promesas: promises } } } } } };
-  const h = harness({ store, role: 'GERENTE' }); h.api.setPlazas('CHIHUAHUA'); await h.api.loadProspectCalendar();
+  const h = harness({ store }); h.api.setPlazas('CHIHUAHUA'); await h.api.loadProspectCalendar();
   assert.deepEqual(h.reads, ['activity_summaries/calendar/by_plaza/CHIHUAHUA/2026-11/citas', 'activity_summaries/calendar/by_plaza/CHIHUAHUA/2026-11/promesas']);
   assert.deepEqual(plain(h.api.events()).map(r => r.id).sort(), ['a', 'd']); assert.equal(h.usage.at(-1).data.records, 2);
 });
 test('calendario de hoy usa perfil Chihuahua normalizado e índice mensual, sin escanear raíces', async () => {
   const h = harness({ role: 'GERENTE', plaza: ' chihuahua ' }); await h.window.loadTodayProspectAppointments();
-  assert.equal(h.reads.length, 2); assert.ok(h.reads.every(route => /^activity_summaries\/calendar\/by_plaza\/CHIHUAHUA\/\d{4}-\d{2}\/(citas|promesas)$/.test(route)));
+  // Agenda diaria consulta índice mensual (2) y proyecciones pendientes (2); nunca raíz.
+  assert.equal(h.reads.length, 4); assert.ok(h.reads.every(request => /^activity_summaries\/(?:calendar\/by_plaza\/CHIHUAHUA\/\d{4}-\d{2}\/(?:citas|promesas)|prospect_pages\/by_plaza\/CHIHUAHUA\/PENDIENTES|open_payment_followups\/plazas\/CHIHUAHUA)$/.test(typeof request === 'string' ? request : request.route)));
 });
 test('gerencia Chihuahua se resuelve por perfil real y UID del nodo, no por correo inventado; ambigüedad bloquea', () => {
   const h = harness(); const p = { correo: 'persona.prueba@fredinero.com', rol: 'GERENTE', plaza: ' chihuahua ', nombre_completo: 'Gerente sintético' };
@@ -262,7 +266,7 @@ test('gerencia Chihuahua se resuelve por perfil real y UID del nodo, no por corr
 test('retroalimentación anual Chihuahua pagina por índice, conserva roles/perfiles vigentes y altas, y exporta columna', async () => {
   const store = { activity_summaries: { plazas: { CHIHUAHUA: {} } }, users: { 'employee-synthetic': { uid: 'obsolete-profile-id', plaza: ' chihuahua ', rol: 'GESTOR', nombre_completo: 'Empleado sintético' }, other: { plaza: 'TAMPICO', rol: 'LIDER C' } },
     notice_directory: { by_uid: { 'employee-synthetic': { plaza: ' chihuahua ', role: 'GESTOR', name: 'Empleado sintético' }, other: { plaza: 'TAMPICO', role: 'LIDER C' } } } };
-  const h = harness({ store, role: 'GERENTE', annual: true }); const rows = activityFixture(h, 61); const ids = Object.keys(rows);
+  const h = harness({ store, annual: true }); const rows = activityFixture(h, 61); const ids = Object.keys(rows);
   rows[ids[0]] = record(ids[0], { tipo: 'PROSPECCION', se_agenda_cita: true, estado_expediente: 'ALTA' });
   store.activity_summaries.plazas.CHIHUAHUA = rows; store.gestor_activities = rows; h.node('annualFeedbackPlaza').value = 'CHIHUAHUA';
   await h.window.loadAnnualFeedback();
@@ -275,12 +279,11 @@ test('retroalimentación anual Chihuahua pagina por índice, conserva roles/perf
   assert.equal(report.worksheet.rows[4][0], 'Gestor'); assert.equal(report.worksheet.rows[4][1], 60);
   assert.deepEqual(h.forbidden, []);
 });
-test('gerente anual desactiva Todas/otras plazas y la carga directa ajena no consulta datos', async () => {
+test('gerente anual no puede abrir modal ni cargar datos de ninguna plaza', async () => {
   const h = harness({ role: 'GERENTE' }); h.window.openAnnualFeedbackModal();
-  assert.equal(h.node('annualFeedbackPlaza').value, 'CHIHUAHUA');
-  assert.equal(h.node('annualFeedbackPlaza').options.find(o => o.value === '').disabled, true);
-  assert.equal(h.node('annualFeedbackPlaza').options.find(o => o.value === 'TAMPICO').disabled, true);
-  h.node('annualFeedbackPlaza').value = 'TAMPICO'; await h.window.loadAnnualFeedback(); assert.equal(h.reads.length, 0); assert.match(h.alerts[0], /alcance/);
+  assert.notEqual(h.node('annualFeedbackModal').style.display, 'block');
+  for (const plaza of ['CHIHUAHUA', 'TAMPICO']) { h.node('annualFeedbackPlaza').value = plaza; await h.window.loadAnnualFeedback(); }
+  assert.equal(h.reads.length, 0); assert.equal(h.api.annual(), null);
 });
 test('índice ligero conserva estatus anual sin adjuntar fotos/bitácora ni escribir datos', () => {
   const h = harness(); const summary = h.api.buildActivitySummary(record('a', { estado_alta: 'ALTA', foto_base64: 'PRIVATE', historial_expediente: { a: 'PRIVATE' } }));

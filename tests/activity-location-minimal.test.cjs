@@ -19,7 +19,8 @@ function constant(name) {
   assert.ok(result, name); return result[0];
 }
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
-function harness({ role = 'ADMINISTRATIVO', plaza = 'TAMPICO', email = 'administracion@fredinero.com', store = {}, beforeRead } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'TAMPICO', email = 'administracion@fredinero.com', store = {}, beforeRead } = {}) {
   const reads = [], usage = [], opened = [], alerts = [], modal = { active: false, classList: { add() { modal.active = true; }, remove() { modal.active = false; } } };
   const map = { innerHTML: '' };
   let now = 100_000, groupsInput, routesCalls = 0, active = 0, maximumActive = 0;
@@ -48,7 +49,7 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'TAMPICO', email = 'administ
     activityText: value => String(value),
   };
   vm.createContext(context);
-  const names = ['normaliseActivityText', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'activityRecordPath', 'activityFilterSignature',
+  const names = ['normaliseActivityText', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport', 'isInManagerActivityScope', 'prospectSectionPlazas', 'activityRecordPath', 'activityFilterSignature',
     'activityBoundedRead', 'activityLocationContextKey', 'resetActivityLocationCache', 'hasActivityLocationCoordinates', 'loadActivityLocationRecord', 'loadActivityLocationRecords'];
   vm.runInContext([constant('PANEL_PLAZAS'), constant('TAMPICO_MADERO_MANAGER_EMAIL'),
     constant('ACTIVITY_LOCATION_CACHE_TTL_MS'), constant('ACTIVITY_LOCATION_CACHE_MAX'),
@@ -82,11 +83,11 @@ test('TTL, actualización forzada y nueva vigencia invalidan coordenadas cachead
   await h.context.loadActivityLocationRecord(record(), { force: true }); assert.equal(h.reads.length, 9);
   await h.context.loadActivityLocationRecord({ ...record(), actualizado_en: 11 }); assert.equal(h.reads.length, 12);
 });
-test('Gerencia Tampico puede Madero, no Chihuahua; no se solicita GPS fuera del alcance', async () => {
+test('Gerencia Tampico ya no puede Madero ni Chihuahua: ambas denegadas antes de GPS', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com', store: store('MADERO') });
-  await h.context.loadActivityLocationRecord(record('payment-1', 'MADERO'));
+  await assert.rejects(h.context.loadActivityLocationRecord(record('payment-1', 'MADERO')), /alcance/);
   await assert.rejects(h.context.loadActivityLocationRecord(record('payment-2', 'CHIHUAHUA')), /alcance/);
-  assert.equal(h.reads.length, 3);
+  assert.equal(h.reads.length, 0);
 });
 test('Gerencia local no puede abrir el GPS si cambió la plaza canónica', async () => {
   const h = harness({ role: 'GERENTE', plaza: 'CHIHUAHUA', email: 'gerente.chihuahua@fredinero.com', store: store('TAMPICO') });

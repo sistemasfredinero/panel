@@ -96,6 +96,7 @@ function harness({ library = mockXLSX(), rangeLoader, searchLoader, profileLoade
     resetActivityRoutesCache() {}, resetActivityLocationCache() {}, resetAnnualFeedbackState() {},
     setPanelHeader() {}, updateRoleMultiselectUI() {}, closeRoleFilterMenus() {},
     renderActivityActionFilterOptions() {}, updateActivityActionFilterLabel() {}, applyPanelRoleAccess() {},
+    isInManagerActivityScope: () => true, activityCanExport: () => true, applyActivityPlazaAccess() {}, setActivityModalVisibility() {},
     activityCanManageAll: () => true, activityIsAdministrative: () => true, activityIsManagerScope: () => false,
     activityCanUseProspectCalendar: () => false, activityQueryContextKey: () => 'offline-context',
     activityEnsureQueryContext: () => 'offline-context',
@@ -114,7 +115,7 @@ function harness({ library = mockXLSX(), rangeLoader, searchLoader, profileLoade
     '_activityDetailCache', '_activityPageSession', '_activityAnalysisData', '_activityAnalysisSignature',
     '_activityAnalysisLoading', '_activityResponseChartType', '_activityProfile', '_activityPerformanceCollaborators',
     '_activityPerformanceExport', '_selectedActivityActionFilters', 'FIREBASE_PUSH_ID_CHARS', '_activityQueryEntries',
-    '_activityMetadataCache', '_activityQueryGeneration', '_activityQueryContext', '_activityUserDirectory', '_activitySearchRun'];
+    '_activityMetadataCache', '_activityQueryGeneration', '_activityQueryContext', '_activityUserDirectory', '_activitySearchRun', '_prospectSectionState', '_prospectCalendarAppointments', '_activityCalendarPromises'];
   const functions = ['activityText', 'normaliseActivityText', 'activityCategory', 'activityCategoryLabel',
     'activityDateInput', 'firebasePushIdTimestamp', 'firebasePushIdBoundary', 'activityCreatedTimestamp',
     'getSelectedRoleValues', 'currentActivityFilterCriteria', 'activityFilterSignature',

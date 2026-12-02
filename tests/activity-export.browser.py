@@ -18,13 +18,13 @@ def function(name):
 
 match = re.search(r'^  window\.exportActivitiesCsv = async function\([^\n]*\) \{\n[\s\S]*?^  \};', html, re.M)
 assert match
-functions = ['activityExportContextKey', 'setActivityExportProgress', 'setActivityExportBusy', 'activityExportTextRecord', 'activityExportCsvQ', 'activityExportValue', 'downloadActivitiesCsv', 'validateActivityExportProfile']
+functions = ['activityCanManageAll', 'activityIsAdministrative', 'activityCanExport', 'applyActivityPlazaAccess', 'setActivityModalVisibility', 'activityExportContextKey', 'setActivityExportProgress', 'setActivityExportBusy', 'activityExportTextRecord', 'activityExportCsvQ', 'activityExportValue', 'downloadActivitiesCsv', 'validateActivityExportProfile']
 script = '''
 const auth = {currentUser:{uid:'offline-synthetic',email:'soporte@fredinero.com'}};
-let _activityProfile={rol:'ADMINISTRATIVO',plaza:'TAMPICO'},_activityExportInFlight=false;
+let _activityProfile={rol:'ADMINISTRATIVO',plaza:'ADMINISTRATIVO'},_activityExportInFlight=false;
 const database={};
 function ref(_database,path){return path;}
-async function get(path){return {val:()=>path.endsWith('/rol')?'ADMINISTRATIVO':'TAMPICO'};}
+async function get(path){return {val:()=>'ADMINISTRATIVO'};}
 function normaliseActivityText(v){return String(v||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toUpperCase().trim();}
 function activityCategoryLabel(v){return {GENERAL:'General',COBRANZA:'Cobranza',PROSPECCION:'Prospección'}[v];}
 function currentActivityFilterCriteria(){
@@ -56,6 +56,7 @@ with sync_playwright() as p:
  document.getElementById('activityStartDate').value='2026-11-01';document.getElementById('activityEndDate').value='2026-11-07';
 } """)
         page.add_script_tag(content=script)
+        page.evaluate('applyActivityPlazaAccess()')
         errors=[]
         page.on('pageerror',lambda error:errors.append(str(error)))
         for kind in ['GENERAL','COBRANZA','PROSPECCION']:

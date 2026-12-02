@@ -50,6 +50,7 @@
     .btn-download:hover { opacity: 0.85; }
     .btn-download.km { background: #0891B2; }
     .filter-group { display: flex; flex-direction: column; gap: 6px; }
+    #activitiesSection [hidden] { display: none !important; }
     .filter-group label { font-size: 12px; color: #666; font-weight: 600; white-space: nowrap; }
     .filter-group input, .filter-group select {
       border: 1px solid #DDE3ED;
@@ -793,21 +794,23 @@
       <div class="filter-group"><label>Tipo</label><select id="activityType"><option value="">Todos</option><option value="GENERAL">General</option><option value="COBRANZA">Cobranza</option><option value="PROSPECCION">Prospección</option></select></div>
       <div class="filter-group activity-filter-multiselect"><label>Actividades</label><button type="button" id="activityActionTrigger" class="activity-filter-trigger" aria-haspopup="true" aria-expanded="false" onclick="window.toggleActivityActionMenu(event)"><span id="activityActionSelectionLabel">Todas las actividades</span><span aria-hidden="true">▾</span></button><div id="activityActionMenu" class="activity-filter-menu" onclick="event.stopPropagation()"><div class="activity-filter-menu-head"><strong>Selecciona una o varias</strong><button type="button" class="activity-filter-clear" onclick="window.clearActivityActionFilters()">Limpiar</button></div><div id="activityActionOptions"></div></div></div>
       <div class="filter-group"><label>Rol</label><select id="activityRole" multiple data-role-multiselect><option value="">Todos</option><option value="GERENTE">Gerente</option><option value="LIDER A">Líder A</option><option value="LIDER B">Líder B</option><option value="LIDER C">Líder C</option><option value="CANJES">Canjes</option><option value="GESTOR">Gestor</option><option value="GESTOR DE COBRANZA">Gestor de cobranza</option></select></div>
-      <div class="filter-group"><label>Plaza</label><select id="activityPlaza"><option value="">Todas</option><option value="TAMPICO">Tampico</option><option value="MADERO">Madero</option><option value="POZA">Poza</option><option value="TUXPAN">Tuxpan</option><option value="VALLES">Valles</option><option value="XALAPA">Xalapa</option><option value="MANTE">Mante</option><option value="PAPANTLA">Papantla</option><option value="SALTILLO">Saltillo</option><option value="CHIHUAHUA">Chihuahua</option><option value="ADMINISTRATIVO">Administrativo</option></select></div>
-      <div class="filter-group"><label>Buscar usuario</label><input id="activityUser" placeholder="Nombre o correo..." style="min-width:210px" /></div>
+      <div id="activityPlazaFilter" class="filter-group" hidden><label>Plaza</label><select id="activityPlaza"><option value="">Todas</option><option value="TAMPICO">Tampico</option><option value="MADERO">Madero</option><option value="POZA">Poza</option><option value="TUXPAN">Tuxpan</option><option value="VALLES">Valles</option><option value="XALAPA">Xalapa</option><option value="MANTE">Mante</option><option value="PAPANTLA">Papantla</option><option value="SALTILLO">Saltillo</option><option value="CHIHUAHUA">Chihuahua</option><option value="ADMINISTRATIVO">Administrativo</option></select></div>
+      <div id="activityUserFilter" class="filter-group" hidden><label>Buscar usuario</label><input id="activityUser" placeholder="Nombre o correo..." style="min-width:210px" /></div>
       <button class="btn-search" style="background:#6D28D9" onclick="window.searchActivities()">Buscar</button>
       <button id="activityRefreshButton" type="button" class="btn-export" style="background:#64748B" title="Consultar datos nuevos sin cambiar los filtros" onclick="window.searchActivities({ force: true })">Actualizar</button>
-      <button id="activityExportGENERAL" class="btn-export" style="background:#7C3AED" onclick="window.exportActivitiesCsv('GENERAL')">⬇ Exportar General</button>
-      <button id="activityExportCOBRANZA" class="btn-export" style="background:#15803D" onclick="window.exportActivitiesCsv('COBRANZA')">⬇ Exportar Cobranza</button>
-      <button id="activityExportPROSPECCION" class="btn-export" style="background:#2563EB" onclick="window.exportActivitiesCsv('PROSPECCION')">⬇ Exportar Prospección</button>
-      <button class="btn-download" style="background:#7C3AED" onclick="window.downloadFotosActividades()">📷 Fotos Actividades</button>
-      <button id="prospectCalendarBtn" class="btn-export" style="background:#0F766E;display:none" onclick="window.openProspectAppointmentsCalendar()">🗓️ Calendario de Actividades</button>
+      <button id="activityExportGENERAL" hidden class="btn-export" style="background:#7C3AED" onclick="window.exportActivitiesCsv('GENERAL')">⬇ Exportar General</button>
+      <button id="activityExportCOBRANZA" hidden class="btn-export" style="background:#15803D" onclick="window.exportActivitiesCsv('COBRANZA')">⬇ Exportar Cobranza</button>
+      <button id="activityExportPROSPECCION" hidden class="btn-export" style="background:#2563EB" onclick="window.exportActivitiesCsv('PROSPECCION')">⬇ Exportar Prospección</button>
+      <button id="activityPhotoExportButton" hidden class="btn-download" style="background:#7C3AED" onclick="window.downloadFotosActividades()">📷 Fotos Actividades</button>
+      <button id="prospectCalendarBtn" hidden class="btn-export" style="background:#0F766E;display:none" onclick="window.openProspectAppointmentsCalendar()">🗓️ Calendario de Actividades</button>
       <button id="deleteActivitiesBtn" class="btn-export" style="background:#B91C1C;display:none" onclick="window.deleteActivitiesByRange()">🗑 Eliminar resultado</button>
     </div>
-    <div id="activityExportStatus" role="status" aria-live="polite" style="font-size:12px;color:#475569;margin-top:10px">Cada exportación incluye todo el rango y los filtros seleccionados, aunque sólo se vean 50 registros. No incluye fotos ni firmas.</div>
+    <div id="activityExportStatus" hidden role="status" aria-live="polite" style="font-size:12px;color:#475569;margin-top:10px">Cada exportación incluye todo el rango y los filtros seleccionados, aunque sólo se vean 50 registros. No incluye fotos ni firmas.</div>
+    <div id="activityLocalEvidenceOptions" hidden>
     <label for="activityExportLocalEvidence" style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:700;color:#1E293B;cursor:pointer"><input type="checkbox" id="activityExportLocalEvidence" aria-describedby="activityLocalEvidenceHelp" /> Excel con evidencias locales (sin incrustar fotos)</label>
     <div id="activityLocalEvidenceHelp" style="font-size:12px;color:#475569;margin-top:6px;line-height:1.6">Marcado: los botones Exportar descargan un ZIP con Excel .xlsx, módulo VBA e instrucciones. La primera vez en cada libro debes importar el módulo y guardarlo como .xlsm. Después podrá mostrar las fotos de su misma carpeta al abrirlo. Sin marcar: CSV habitual.</div>
     <details style="margin-top:8px;font-size:12px;color:#475569;line-height:1.6"><summary style="cursor:pointer;font-weight:700">Cómo ver las fotos en Excel de escritorio</summary><ol style="margin:8px 0;padding-left:22px"><li>Marca Excel con evidencias locales y exporta General, Cobranza o Prospección. Incluye todo el rango y los filtros.</li><li>Sin cambiar filtros, pulsa Fotos Actividades para descargar sólo las fotos de ese reporte. Si ya las tienes con el nuevo nombre evidencia~ID~tipo.jpg, reutilízalas.</li><li>Extrae ambos ZIP en la misma carpeta local; no abras el Excel dentro del ZIP. Los ZIP antiguos con sólo seis caracteres del ID no son compatibles.</li><li>Sigue INSTRUCCIONES.txt: importa FredineroEvidencias.bas, guarda como .xlsm y ejecuta MostrarEvidenciasLocales. Las imágenes se muestran en la hoja Evidencias, hasta tres por fila visible.</li></ol><p style="margin:0">Sólo habilita el archivo revisado; nunca todas las macros ni el acceso programático al proyecto VBA. Excel web no ejecuta VBA. Después de ordenar o filtrar ejecuta de nuevo la macro. <a href="./excel-local/INSTRUCCIONES.txt" target="_blank" rel="noopener">Leer instrucciones completas</a>.</p></details>
+    </div>
   </div>
 
   <div class="stats" style="margin-bottom:18px">
@@ -818,16 +821,16 @@
     <div class="stat-card" style="border-left-color:#F59E0B"><div class="stat-num" id="activityEvidence" style="color:#D97706">—</div><div class="stat-label">Con evidencia</div></div>
   </div>
 
-  <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:stretch;margin-bottom:18px">
-    <div id="activityTodayAppointments" style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:14px;padding:13px 17px;color:#065F46">⏳ Consultando las actividades programadas para hoy...</div>
-    <button class="btn-export" style="background:#EA580C;align-self:center" onclick="window.openPendingProspectsModal()">📌 Expedientes de Prospección</button>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;margin-bottom:18px">
+    <div id="activityTodayAppointments" style="flex:1 1 320px;min-width:0;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:14px;padding:13px 17px;color:#065F46">⏳ Consultando las actividades programadas para hoy...</div>
+    <button id="pendingProspectsButton" hidden class="btn-export" style="background:#EA580C;align-self:center" onclick="window.openPendingProspectsModal()">📌 Expedientes de Prospección</button>
   </div>
 
   <details id="activityGraphicsSection" style="margin-bottom:18px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:14px;overflow:hidden" ontoggle="window.initializeActivityGraphics(this)">
     <summary style="cursor:pointer;padding:15px 17px;color:#5B21B6;font-weight:900;font-size:15px">📊 Gráficos y análisis del rango filtrado</summary>
     <div style="padding:0 17px 17px">
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><button id="activityGraphicsLoadButton" type="button" class="btn-export" style="background:#6D28D9" onclick="window.loadActivityGraphics()">Cargar gráficos del rango completo</button><span style="font-size:12px;color:#5B21B6">Abrir este bloque no descarga datos. Primero pulsa Buscar; después solicita los gráficos si los necesitas.</span></div>
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 13px"><p style="margin:0;color:#5B21B6;font-size:13px;line-height:1.45">El análisis general se muestra aquí. Los reportes detallados se abren en una ventana para mantener la pantalla principal limpia.</p><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn-export" style="background:#6D28D9;padding:8px 10px;font-size:12px" onclick="window.openAnnualFeedbackModal()">📈 Retroalimentación anual</button><button class="btn-export" style="background:#7C3AED;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('GENERAL')">🥧 Respuestas General</button><button class="btn-export" style="background:#15803D;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('COBRANZA')">🥧 Respuestas Cobranza</button><button class="btn-export" style="background:#2563EB;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('PROSPECCION')">🥧 Respuestas Prospección</button></div></div>
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 13px"><p style="margin:0;color:#5B21B6;font-size:13px;line-height:1.45">El análisis general se muestra aquí. Los reportes detallados se abren en una ventana para mantener la pantalla principal limpia.</p><div style="display:flex;gap:7px;flex-wrap:wrap"><button id="activityAnnualFeedbackButton" hidden class="btn-export" style="background:#6D28D9;padding:8px 10px;font-size:12px" onclick="window.openAnnualFeedbackModal()">📈 Retroalimentación anual</button><button class="btn-export" style="background:#7C3AED;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('GENERAL')">🥧 Respuestas General</button><button class="btn-export" style="background:#15803D;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('COBRANZA')">🥧 Respuestas Cobranza</button><button class="btn-export" style="background:#2563EB;padding:8px 10px;font-size:12px" onclick="window.openResponseChartsModal('PROSPECCION')">🥧 Respuestas Prospección</button></div></div>
       <div id="activityPerformanceContainer" style="color:#166534;font-size:13px">Sin análisis solicitado. Abrir o cerrar esta sección no hace lecturas de Firebase.</div>
     </div>
   </details>
@@ -2848,6 +2851,10 @@
     _activityQueryContext = '';
     _panelProfile = {};
     _activityProfile = null;
+    applyActivityPlazaAccess();
+    window.__panelMediaState = null;
+    document.getElementById('photoModal')?.classList.remove('active');
+    document.getElementById('modalImg')?.removeAttribute('src');
     _activitiesData = [];
     _activitiesFiltered = [];
     _prospectAdminData = [];
@@ -4119,8 +4126,8 @@
       startValue, endValue, start, end,
       type: normaliseActivityText(document.getElementById('activityType')?.value || ''),
       role: roles.length === 1 ? roles[0] : '', roles,
-      plaza: normaliseActivityText(document.getElementById('activityPlaza')?.value || ''),
-      userSearch: document.getElementById('activityUser')?.value || '',
+      plaza: activityIsManagerScope() ? normaliseActivityText(_activityProfile?.plaza) : normaliseActivityText(document.getElementById('activityPlaza')?.value || ''),
+      userSearch: activityIsManagerScope() ? '' : (document.getElementById('activityUser')?.value || ''),
       actions: new Set(_selectedActivityActionFilters),
     };
   }
@@ -4595,12 +4602,22 @@
 
   async function loadFullActivityRecord(record, action = 'PANEL_ACTIVITY_DETAIL_VIEW') {
     if (!record?.id) return null;
+    const context = activityEnsureQueryContext();
+    const ensureActive = () => { if (context !== activityQueryContextKey()) throw new Error('La sesión cambió. Vuelve a abrir la actividad.'); };
     const path = activityRecordPath(record);
+    if (!/^gestor_activities\/(?:[^/.#$\[\]\x00-\x1f\x7f]+\/)?[^/.#$\[\]\x00-\x1f\x7f]+$/.test(path)) throw new Error('Ruta de actividad no válida.');
     const cached = _activityDetailCache.get(path);
-    if (cached) return cached;
+    if (cached) return isInManagerActivityScope(cached) ? cached : null;
+    if (activityIsManagerScope()) {
+      const plaza = await get(ref(database, `${path}/plaza`));
+      ensureActive();
+      if (!isInManagerActivityScope({ plaza: plaza.val() })) return null;
+    }
     const snap = await get(ref(database, path));
+    ensureActive();
     if (!snap.exists()) return null;
     const complete = { id: record.id, ...(snap.val() || {}), _activity_path: path };
+    if (!isInManagerActivityScope(complete)) return null;
     _activityDetailCache.set(path, complete);
     recordPanelDataUsage(action, {
       records: 1,
@@ -5514,21 +5531,47 @@
 
   function activityCanManageAll() {
     const email = String(auth.currentUser?.email || '').toLowerCase();
-    return email === 'soporte@fredinero.com';
+    return email === 'soporte@fredinero.com' && normaliseActivityText(_activityProfile?.plaza) === 'ADMINISTRATIVO';
   }
 
   function activityIsManagerScope() {
-    return normaliseActivityText(_activityProfile?.rol) === 'GERENTE' && !activityCanManageAll();
+    // Nombre histórico: ahora toda cuenta fuera del ámbito administrativo se limita a su plaza.
+    return !activityCanManageAll() && !activityIsAdministrative();
   }
 
   function activityIsAdministrative() {
-    return normaliseActivityText(_activityProfile?.rol) === 'ADMINISTRATIVO';
+    return normaliseActivityText(_activityProfile?.rol) === 'ADMINISTRATIVO' && normaliseActivityText(_activityProfile?.plaza) === 'ADMINISTRATIVO';
+  }
+
+  function activityCanExport() {
+    return !!auth.currentUser?.uid && (activityCanManageAll() || activityIsAdministrative());
+  }
+
+  function applyActivityPlazaAccess() {
+    const administrative = activityCanExport();
+    ['activityExportGENERAL', 'activityExportCOBRANZA', 'activityExportPROSPECCION', 'activityPhotoExportButton',
+      'activityExportStatus', 'activityLocalEvidenceOptions', 'activityPlazaFilter', 'activityUserFilter',
+      'pendingProspectsButton', 'activityAnnualFeedbackButton', 'prospectCalendarBtn'].forEach(id => {
+      const element = document.getElementById(id);
+      if (element) { element.hidden = !administrative; element.style.display = administrative ? '' : 'none'; }
+    });
+    const deleteButton = document.getElementById('deleteActivitiesBtn');
+    if (deleteButton) deleteButton.style.display = activityCanManageAll() ? '' : 'none';
+    const plaza = document.getElementById('activityPlaza');
+    const user = document.getElementById('activityUser');
+    if (plaza) { plaza.disabled = !administrative; if (!administrative) plaza.value = normaliseActivityText(_activityProfile?.plaza); }
+    if (user && !administrative) user.value = '';
+    if (!administrative) {
+      const local = document.getElementById('activityExportLocalEvidence');
+      if (local) local.checked = false;
+      _activityLocalEvidenceSelection = null;
+      ['pendingProspectsModal', 'annualFeedbackModal', 'prospectCalendarModal'].forEach(id => setActivityModalVisibility(id, false));
+    }
   }
 
   function isInManagerActivityScope(record) {
     if (!activityIsManagerScope()) return true;
-    // Ni el UID propio ni coberturas históricas abren otra sucursal.
-    // prospectSectionPlazas conserva la única excepción Tampico–Madero.
+    // Ni el UID propio, el rol ni coberturas históricas abren otra sucursal.
     return prospectSectionPlazas().includes(normaliseActivityText(record.plaza));
   }
 
@@ -5592,6 +5635,20 @@
   window.showActivities = async function() {
     if (typeof cancelActivityRoutesLoad === 'function') cancelActivityRoutesLoad();
     cancelActivityDirectLoad();
+    _activityProfile = null;
+    applyActivityPlazaAccess();
+    invalidateActivityQueryCache();
+    _activityResponseChartType = null;
+    ['activityResponseChartsModal', 'pendingProspectsModal', 'annualFeedbackModal', 'prospectCalendarModal'].forEach(id => setActivityModalVisibility(id, false));
+    const graphics = document.getElementById('activityPerformanceContainer');
+    if (graphics) graphics.innerHTML = 'Sin análisis solicitado. Pulsa Buscar y luego solicita los gráficos de tu plaza.';
+    const todayAgenda = document.getElementById('activityTodayAppointments');
+    if (todayAgenda) todayAgenda.innerHTML = 'Validando tu plaza...';
+    document.getElementById('photoModal')?.classList.remove('active');
+    window.__panelMediaState = null;
+    _prospectCalendarAppointments = [];
+    _activityCalendarPromises = [];
+    _prospectSectionState.clear();
     _activityPageSession = null;
     _activitiesData = [];
     _activitiesFiltered = [];
@@ -5635,16 +5692,17 @@
       return;
     }
     applyPanelRoleAccess();
+    applyActivityPlazaAccess();
     const scopeNote = document.getElementById('headerModuleCopy');
     if (activityIsManagerScope()) {
-      scopeNote.textContent = `Como gerente se muestran tus actividades y las de tu equipo de ${_activityProfile.plaza || 'tu plaza'}.`;
+      scopeNote.textContent = `Sólo se muestran registros, gráficas y agenda de ${_activityProfile.plaza || 'tu plaza'}.`;
     } else {
       scopeNote.textContent = PANEL_HEADER_CONTENT.activities.copy;
     }
     document.getElementById('deleteActivitiesBtn').style.display = activityCanManageAll() ? '' : 'none';
     document.getElementById('prospectCalendarBtn').style.display = activityCanUseProspectCalendar() ? '' : 'none';
     const agenda = document.getElementById('activityTodayAppointments');
-    if (agenda) agenda.innerHTML = '<strong>Agenda de actividades</strong><div style="font-size:12px;margin-top:5px">Entrar a Actividades no consulta citas ni promesas de pago.</div><button type="button" class="btn-export" style="margin-top:10px;background:#0F766E" onclick="window.loadTodayProspectAppointments()">Consultar agenda de hoy</button>';
+    if (agenda) agenda.innerHTML = '<strong>Agenda de actividades</strong><div style="font-size:12px;margin-top:5px">La agenda se consulta sólo cuando la solicitas, para ahorrar descargas.</div><button type="button" class="btn-export" style="margin-top:10px;background:#0F766E" onclick="window.loadTodayProspectAppointments()">Consultar agenda de hoy</button>';
   };
 
   function setActivityModalVisibility(id, visible) {
@@ -5676,6 +5734,7 @@
     } finally { if (button) button.disabled = false; }
   };
   window.openAnnualFeedbackModal = function() {
+    if (!activityCanExport()) return;
     const select = document.getElementById('annualFeedbackPlaza');
     const allowed = prospectSectionPlazas();
     Array.from(select.options).forEach(option => { option.disabled = option.value ? !allowed.includes(option.value) : activityIsManagerScope(); });
@@ -5721,52 +5780,161 @@
     window.closeResponseChartsModal();
   });
 
-  window.loadTodayProspectAppointments = async function() {
+  window.loadTodayProspectAppointments = async function(section = '', refresh = false) {
     const container = document.getElementById('activityTodayAppointments');
     if (!container) return;
-    if (activityCanManageAll() || activityIsAdministrative()) {
+    const user = auth.currentUser;
+    const plaza = normaliseActivityText(_activityProfile?.plaza);
+    const role = normaliseActivityText(_activityProfile?.rol);
+    if (user?.uid && plaza === 'ADMINISTRATIVO' && (activityCanManageAll() || activityIsAdministrative())) {
+      delete container._todayAgenda;
       container.innerHTML = '<div style="display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap"><div><strong style="font-size:16px">🗓️ Calendario de Actividades</strong><div style="font-size:13px;margin-top:4px;color:#047857">Selecciona una sucursal en el calendario para consultar únicamente su mes.</div></div><button type="button" class="btn-export" style="background:#0F766E;padding:8px 11px;font-size:12px" onclick="window.openProspectAppointmentsCalendar()">Abrir calendario</button></div>';
       return;
     }
-    const plaza = normaliseActivityText(_activityProfile?.plaza);
-    if (!plaza) {
-      container.innerHTML = '<strong>🗓️ Calendario de Actividades</strong><div style="font-size:13px;margin-top:4px;color:#B91C1C">No se pudo identificar la sucursal del usuario.</div>';
+    if (!user?.uid || !role || !plaza || plaza === 'ADMINISTRATIVO' || !/^[A-Z][A-Z0-9_-]{0,79}$/.test(plaza) || !prospectSectionPlazas().includes(plaza)) {
+      delete container._todayAgenda;
+      container.innerHTML = '<strong>Agenda de hoy</strong><div style="font-size:13px;margin-top:4px;color:#B91C1C">No se pudo validar la sesión, el rol y la plaza para consultar esta agenda.</div>';
       return;
     }
     const start = new Date(); start.setHours(0, 0, 0, 0);
-    const end = new Date(); end.setHours(23, 59, 59, 999);
+    const end = new Date(start); end.setHours(23, 59, 59, 999);
+    const from = start.getTime(); const to = end.getTime();
     const monthKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}`;
-    try {
-      const base = `activity_summaries/calendar/by_plaza/${plaza}/${monthKey}`;
-      const [appointmentSnap, promiseSnap] = await Promise.all([
-        get(ref(database, `${base}/citas`)),
-        get(ref(database, `${base}/promesas`)),
-      ]);
-      const from = start.getTime(); const to = end.getTime();
-      const citas = [];
-      const promesas = [];
-      if (appointmentSnap?.exists()) appointmentSnap.forEach(child => {
-        const item = { id: child.key, ...(child.val() || {}) };
-        const citaTimestamp = Number(item.cita_timestamp || 0);
-        const scheduled = item.se_agenda_cita === true || item.se_agenda_cita === 'SI';
-        if (normaliseActivityText(item.plaza) === plaza && citaTimestamp >= from && citaTimestamp <= to && normaliseActivityText(item.tipo) === 'PROSPECCION' && scheduled && normaliseActivityText(item.estado_cita) !== 'CANCELADA') citas.push(item);
-      });
-      if (promiseSnap?.exists()) promiseSnap.forEach(child => {
-        const item = { id: child.key, ...(child.val() || {}) };
-        const promiseTimestamp = Number(item.promesa_timestamp || 0);
-        const isPromise = normaliseActivityText(item.tipo) === 'COBRANZA' && normaliseActivityText(item.gestion_realizada) === 'PROMESA DE PAGO';
-        if (normaliseActivityText(item.plaza) === plaza && promiseTimestamp >= from && promiseTimestamp <= to && isPromise && normaliseActivityText(item.estado_seguimiento_pago) !== 'COMPROBADO') promesas.push(item);
-      });
-      citas.sort((a, b) => Number(a.cita_timestamp) - Number(b.cita_timestamp));
-      promesas.sort((a, b) => Number(a.promesa_timestamp) - Number(b.promesa_timestamp));
-      recordPanelDataUsage('PANEL_TODAY_ACTIVITY_CALENDAR', { records: citas.length + promesas.length, payload: [appointmentSnap.val(), promiseSnap.val()], scope: `${plaza} · ${activityDateInput(from)} · índice mensual ligero` });
-      const citaPreview = citas.slice(0, 2).map(item => `<span style="display:inline-block;background:#fff;border:1px solid #A7F3D0;border-radius:999px;padding:5px 9px;margin:8px 6px 0 0;font-size:12px;font-weight:700">${activityText(item.hora_cita || prospectTime(item.cita_timestamp))} · ${activityText(item.nombre_prospecto || 'Prospecto')}</span>`).join('');
-      const promisePreview = promesas.slice(0, 2).map(item => `<span style="display:inline-block;background:#fff;border:1px solid #FED7AA;border-radius:999px;padding:5px 9px;margin:8px 6px 0 0;font-size:12px;font-weight:700;color:#9A3412">${activityText(item.hora_promesa || prospectTime(item.promesa_timestamp))} · ${activityText(item.nombre_contacto || 'Cliente')} · ${activityText(item.plaza || 'Sin plaza')}</span>`).join('');
-      container.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap"><div><strong style="font-size:16px">🗓️ Calendario de Actividades · hoy</strong><div style="font-size:13px;margin-top:4px;color:#047857">${start.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })} · ${activityText(plaza)}.</div></div><button type="button" class="btn-export" style="background:#0F766E;padding:8px 11px;font-size:12px" onclick="window.openProspectAppointmentsCalendar()">Abrir calendario</button></div><div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:8px"><span style="background:#D1FAE5;color:#065F46;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:900">Citas: ${citas.length}</span><span style="background:#FFEDD5;color:#9A3412;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:900">Promesas de pago: ${promesas.length}</span></div>${citaPreview || promisePreview ? `<div>${citaPreview}${promisePreview}</div>` : '<div style="font-size:13px;margin-top:9px;color:#047857">No hay citas ni promesas de pago programadas para hoy.</div>'}`;
-    } catch (error) {
-      container.innerHTML = '<strong>🗓️ Calendario de Actividades</strong><div style="font-size:13px;margin-top:4px;color:#B91C1C">No se pudieron consultar las citas y promesas de hoy. Intenta recargar el módulo.</div>';
-      console.error('Error cargando actividades de hoy:', error);
+    const uid = String(user.uid);
+    const email = String(user.email || '').trim().toLowerCase();
+    const key = JSON.stringify([uid, email, role, plaza, from]);
+    // Estado ligado al DOM y al contexto, sin nuevas cachés/listeners globales.
+    let state = container._todayAgenda;
+    if (!state || state.key !== key || state.user !== user) state = null;
+    if (state?.promise) return state.promise;
+    const more = ['recepciones', 'prospecciones'].includes(section) && !!state && !refresh;
+    if (!more && !refresh && state?.at && Date.now() - state.at < 45_000) {
+      renderAgenda();
+      return;
     }
+    if (!more) {
+      const source = () => ({ records: [], cursor: '', hasMore: false, loaded: false, loading: false, error: false });
+      state = { key, user, at: 0, promise: null, citas: source(), promesas: source(), recepciones: source(), prospecciones: source() };
+      container._todayAgenda = state;
+    }
+
+    function active() {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      return container._todayAgenda === state && auth.currentUser === user
+        && String(auth.currentUser?.uid || '') === uid
+        && String(auth.currentUser?.email || '').trim().toLowerCase() === email
+        && normaliseActivityText(_activityProfile?.rol) === role
+        && normaliseActivityText(_activityProfile?.plaza) === plaza
+        && prospectSectionPlazas().includes(plaza) && today.getTime() === from;
+    }
+    function pendingReception(item) {
+      return normaliseActivityText(item.tipo) === 'COBRANZA'
+        && normaliseActivityText(item.gestion_realizada) === 'RECEPCION DE PAGO'
+        && !item.comprobacion_id && !item.comprobacion_digital_id
+        && normaliseActivityText(item.estado_seguimiento_pago) !== 'COMPROBADO';
+    }
+    function matches(item, name) {
+      if (normaliseActivityText(item.plaza) !== plaza) return false;
+      if (name === 'citas') {
+        const timestamp = Number(item.cita_timestamp || 0);
+        return normaliseActivityText(item.tipo) === 'PROSPECCION'
+          && (item.se_agenda_cita === true || normaliseActivityText(item.se_agenda_cita) === 'SI')
+          && normaliseActivityText(item.estado_cita) !== 'CANCELADA' && timestamp >= from && timestamp <= to;
+      }
+      if (name === 'promesas') {
+        const timestamp = Number(item.promesa_timestamp || 0);
+        return normaliseActivityText(item.tipo) === 'COBRANZA'
+          && normaliseActivityText(item.gestion_realizada) === 'PROMESA DE PAGO'
+          && !item.recepcion_pago_id && !item.comprobacion_id && !item.comprobacion_digital_id && !item.renuencia_pago_id
+          && !['COMPROBADO', 'RENUENCIA_REGISTRADA'].includes(normaliseActivityText(item.estado_seguimiento_pago))
+          && timestamp >= from && timestamp <= to;
+      }
+      // Son pendientes al día de hoy, no sólo registros creados hoy. No existe
+      // fecha de vencimiento de comprobación/prospección en estas proyecciones.
+      const created = Number(item.created_at || item.timestamp || 0);
+      if (Number.isFinite(created) && created > to) return false;
+      if (name === 'recepciones') return pendingReception(item);
+      return normaliseActivityText(item.tipo) === 'PROSPECCION' && item.es_expediente_prospeccion !== false
+        && !['ALTA', 'NO_ASISTIO', 'RECHAZADA_POR_PROSPECTO', 'RECHAZADA_CREDITO_RIESGO', 'CANCELADA'].includes(normaliseActivityText(item.estado_expediente))
+        && (!!normaliseActivityText(item.estado_expediente) || item.se_agenda_cita === true || normaliseActivityText(item.se_agenda_cita) === 'SI');
+    }
+    function agendaCard(item, name) {
+      const prospect = name === 'citas' || name === 'prospecciones';
+      const title = prospect ? item.nombre_prospecto || 'Prospecto sin nombre' : item.nombre_contacto || 'Cliente sin nombre';
+      const timestamp = Number(name === 'citas' ? item.cita_timestamp : name === 'promesas' ? item.promesa_timestamp : item.created_at || item.timestamp || 0);
+      const date = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : null;
+      const when = date && Number.isFinite(date.getTime())
+        ? date.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Fecha no disponible';
+      const status = name === 'recepciones' ? 'Pendiente de comprobación'
+        : name === 'prospecciones' ? String(item.estado_expediente || 'Cita programada').replace(/_/g, ' ') : when;
+      const amount = !prospect && item.monto !== undefined ? ` · Monto: ${activityText(item.monto)}` : '';
+      return `<li style="padding:10px 0;border-top:1px solid #E2E8F0"><strong>${activityText(title)}</strong><div style="font-size:12px;margin-top:3px">${activityText(status)}${amount}</div><div style="font-size:12px;color:#475569;margin-top:3px">${activityText(plaza)} · ${activityText(item.nombre_usuario || item.lider_asignado_nombre || item.responsable_promesa_nombre || 'Sin responsable')}${prospect && item.telefono ? ` · Teléfono: ${activityText(item.telefono)}` : ''}</div>${name === 'recepciones' || name === 'prospecciones' ? `<div style="font-size:11px;color:#64748B;margin-top:3px">Registro: ${activityText(when)}</div>` : ''}</li>`;
+    }
+    function renderAgenda() {
+      if (!active()) return;
+      const labels = { citas: 'Citas de hoy', promesas: 'Promesas de pago de hoy', recepciones: 'Recepciones pendientes de comprobación', prospecciones: 'Prospecciones pendientes' };
+      const blocks = Object.entries(labels).map(([name, label]) => {
+        const data = state[name];
+        const count = data.missing ? 'Sin cobertura confirmada' : data.loaded ? `${data.records.length}${data.hasMore ? '+ cargadas' : ''}` : 'Sin consultar';
+        const empty = data.loading ? 'Consultando fichas ligeras…' : data.error ? ''
+          : data.hasMore ? 'Aún quedan fichas por revisar. Carga la siguiente página; no es un total completo.'
+          : data.loaded ? 'No hay registros en esta proyección para el alcance indicado.' : 'Sin consultar.';
+        const error = data.error ? '<p role="alert" style="color:#B91C1C;font-size:12px">No se pudo completar esta consulta. Los datos de este bloque no están completos.</p>' : data.missing ? '<p style="color:#92400E;font-size:12px">La proyección está vacía o no está disponible. No se puede confirmar que incluya todos los registros históricos.</p>' : '';
+        const next = (data.hasMore || data.error) && ['recepciones', 'prospecciones'].includes(name)
+          ? `<button type="button" ${data.loading ? 'disabled' : ''} onclick="window.loadTodayProspectAppointments('${name}')" style="padding:7px 10px;cursor:pointer">${data.error ? 'Reintentar consulta' : 'Cargar 10 fichas más'}</button>` : '';
+        return `<details open style="margin-top:10px;background:#fff;border:1px solid #CBD5E1;border-radius:10px;padding:10px 12px"><summary style="cursor:pointer;font-weight:800">${label}: ${count}</summary>${error}${data.records.length ? `<ul style="list-style:none;padding:0;margin:8px 0">${data.records.map(item => agendaCard(item, name)).join('')}</ul>` : `<p style="font-size:12px">${empty}</p>`}${data.hasMore && data.records.length ? '<p style="font-size:11px;color:#64748B">Lista parcial: quedan fichas por revisar.</p>' : ''}${next}</details>`;
+      }).join('');
+      container.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong style="font-size:16px">Agenda de hoy · ${activityText(plaza)}</strong><div style="font-size:13px;margin-top:4px">${activityText(start.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))}</div></div><button type="button" onclick="window.loadTodayProspectAppointments('', true)" style="padding:7px 10px;cursor:pointer">Actualizar agenda</button></div><p style="font-size:12px;color:#475569">Citas y promesas programadas para hoy. Recepciones y prospecciones pendientes al día de hoy, incluidos días anteriores. Sólo fichas ligeras de tu plaza; sin expedientes, fotos ni historias. La cobertura depende de las proyecciones existentes: registros históricos sin ficha o con ficha desactualizada podrían faltar. Esta agenda no verifica el historial completo.</p>${blocks}`;
+    }
+    async function readSource(name) {
+      const data = state[name];
+      const paged = name === 'recepciones' || name === 'prospecciones';
+      if (data.loading || paged && data.loaded && !data.hasMore && !data.error) return;
+      data.loading = true; data.error = false;
+      renderAgenda();
+      try {
+        if (!active()) return;
+        // No hay .indexOn diario en el contrato local: no añadir consultas por
+        // campos sin índice ni leer activity_summaries/gestor_activities raíz.
+        const path = name === 'recepciones' ? `activity_summaries/open_payment_followups/plazas/${plaza}`
+          : name === 'prospecciones' ? `activity_summaries/prospect_pages/by_plaza/${plaza}/PENDIENTES`
+          : `activity_summaries/calendar/by_plaza/${plaza}/${monthKey}/${name}`;
+        const request = !paged ? ref(database, path) : data.cursor
+          ? query(ref(database, path), orderByKey(), endAt(data.cursor), limitToLast(12))
+          : query(ref(database, path), orderByKey(), limitToLast(11));
+        const snap = await get(request);
+        if (!active()) return;
+        data.missing = !data.cursor && !snap?.exists();
+        const rows = [];
+        if (snap?.exists()) snap.forEach(child => {
+          if (paged && child.key === data.cursor) return;
+          rows.push({ ...(child.val() || {}), id: child.key });
+        });
+        if (paged) rows.sort((a, b) => String(b.id).localeCompare(String(a.id)));
+        const page = paged ? rows.slice(0, 10) : rows;
+        const found = page.filter(item => matches(item, name));
+        const records = new Map(data.records.map(item => [item.id, item]));
+        found.forEach(item => records.set(item.id, item));
+        data.records = Array.from(records.values());
+        if (!paged) data.records.sort((a, b) => Number(name === 'citas' ? a.cita_timestamp : a.promesa_timestamp) - Number(name === 'citas' ? b.cita_timestamp : b.promesa_timestamp));
+        data.cursor = paged && page.length ? page.at(-1).id : data.cursor;
+        data.hasMore = paged && rows.length > 10;
+        data.loaded = true;
+        recordPanelDataUsage('PANEL_TODAY_ACTIVITY_CALENDAR', { records: found.length, payload: snap.val(), scope: `${plaza} · ${activityDateInput(from)} · ${name} · ${paged ? 'página ligera' : 'índice mensual ligero'}` });
+      } catch (error) {
+        if (active()) data.error = true;
+      } finally {
+        data.loading = false;
+        renderAgenda();
+      }
+    }
+    state.promise = Promise.resolve().then(async () => {
+      await Promise.all((more ? [section] : ['citas', 'promesas', 'recepciones', 'prospecciones']).map(readSource));
+      if (!active()) return;
+      if (!Object.values({ citas: state.citas, promesas: state.promesas, recepciones: state.recepciones, prospecciones: state.prospecciones }).some(data => data.error)) state.at = Date.now();
+      renderAgenda();
+    }).finally(() => { state.promise = null; });
+    return state.promise;
   };
 
   window.closeActivities = function() {
@@ -5791,19 +5959,12 @@
   function prospectSectionPlazas() {
     if (activityCanManageAll() || activityIsAdministrative()) return PANEL_PLAZAS;
     const ownPlaza = normaliseActivityText(_activityProfile?.plaza);
-    const email = String(auth.currentUser?.email || '').trim().toLowerCase();
-    // El modal no hereda plazas_cobertura: evita que un dato histórico o mal
-    // configurado exponga expedientes de otra sucursal. La única cobertura
-    // compartida autorizada es la Gerencia Tampico–Madero.
-    if (activityIsManagerScope() && email === TAMPICO_MADERO_MANAGER_EMAIL) return ['TAMPICO', 'MADERO'];
-    return ownPlaza ? [ownPlaza] : [];
+    // La política del panel no hereda plazas_cobertura ni excepciones por correo.
+    return ownPlaza !== 'ADMINISTRATIVO' && PANEL_PLAZAS.includes(ownPlaza) ? [ownPlaza] : [];
   }
 
   function prospectSectionIsPlazaSelector() {
-    const email = String(auth.currentUser?.email || '').trim().toLowerCase();
-    return activityCanManageAll()
-      || activityIsAdministrative()
-      || (activityIsManagerScope() && email === TAMPICO_MADERO_MANAGER_EMAIL);
+    return activityCanManageAll() || activityIsAdministrative();
   }
 
   function prospectStageAge(record) {
@@ -5865,6 +6026,7 @@
   }
 
   window.selectProspectSectionsPlaza = function(plaza) {
+    if (!activityCanExport()) return;
     const allowed = prospectSectionPlazas();
     const selected = normaliseActivityText(plaza);
     if (!allowed.includes(selected)) return;
@@ -5875,9 +6037,7 @@
   };
 
   window.openPendingProspectsModal = async function() {
-    if (!_activityProfile) {
-      try { _activityProfile = await loadPanelSessionProfile(); } catch { alert('No se pudo validar tu perfil para abrir el calendario.'); return; }
-    }
+    if (!activityCanExport()) return;
     _prospectSectionState.clear();
     renderProspectPlazaControls();
     renderProspectSections();
@@ -5886,9 +6046,11 @@
   window.closePendingProspectsModal = function() { setActivityModalVisibility('pendingProspectsModal', false); };
 
   window.loadProspectSection = async function(sectionKey, reset = false) {
+    if (!activityCanExport()) return;
     const section = PROSPECT_SECTION_DEFINITIONS.find(item => item.key === sectionKey);
     const plaza = _prospectSectionsPlaza;
     if (!section || !plaza || !prospectSectionPlazas().includes(plaza)) return;
+    const context = activityEnsureQueryContext();
     const current = _prospectSectionState.get(sectionKey) || { records: [], cursor: '', hasMore: true, loading: false, loaded: false };
     if (current.loading) return;
     const state = reset ? { records: [], cursor: '', hasMore: true, loading: false, loaded: false } : current;
@@ -5904,6 +6066,7 @@
         ? query(base, orderByKey(), endAt(state.cursor), limitToLast(pageSize))
         : query(base, orderByKey(), limitToLast(pageSize));
       const snap = await get(pageQuery);
+      if (!activityCanExport() || context !== activityQueryContextKey() || plaza !== _prospectSectionsPlaza || _prospectSectionState.get(sectionKey) !== state) return;
       const page = [];
       const scannedKeys = [];
       let fetchedCount = 0;
@@ -5929,6 +6092,7 @@
       recordPanelDataUsage('PANEL_PROSPECT_SECTION', { records: nextRecords.length, payload: snap.val(), scope: `${plaza} · ${section.title}` });
       renderProspectSection(sectionKey);
     } catch (error) {
+      if (!activityCanExport() || context !== activityQueryContextKey() || _prospectSectionState.get(sectionKey) !== state) return;
       state.loading = false;
       _prospectSectionState.set(sectionKey, state);
       if (target) target.innerHTML = `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:13px;color:#B91C1C">❌ No se pudo cargar esta sección: ${activityText(error.message)}</div>`;
@@ -6048,6 +6212,7 @@
   }
 
   window.loadAnnualFeedback = async function(options = {}) {
+    if (!activityCanExport()) return;
     const container = document.getElementById('annualFeedbackContainer');
     const downloadActions = document.getElementById('annualFeedbackDownloads');
     const loadButton = document.getElementById('annualFeedbackLoadButton');
@@ -6161,6 +6326,7 @@
     return { worksheet, fileName: `Actividad_por_colaborador_${criteria.startValue || 'inicio'}_${criteria.endValue || 'fin'}.xlsx` };
   }
   window.downloadActivityCollaboratorsExcel = function() {
+    if (!activityCanExport()) return;
     if (!_activityPerformanceExport?.collaborators?.length) { alert('Primero carga la gráfica de Actividad por colaborador para generar el archivo.'); return; }
     if (!window.XLSX) { alert('La biblioteca para generar Excel no está disponible. Recarga la página e inténtalo de nuevo.'); return; }
     try {
@@ -6234,6 +6400,7 @@
   }
 
   window.downloadAnnualFeedbackExcel = function(reportType) {
+    if (!activityCanExport()) return;
     if (!window.XLSX) { alert('La biblioteca para generar Excel no está disponible. Recarga la página e inténtalo de nuevo.'); return; }
     const report = annualFeedbackWorksheet(reportType === 'CITAS' ? 'CITAS' : 'ACTIVIDADES');
     if (!report) { alert('Primero carga la retroalimentación anual para generar el archivo.'); return; }
@@ -6249,7 +6416,7 @@
 
   window.renderActivityResponseCharts = function(type, sourceRecords = _activityAnalysisData || _activitiesFiltered) {
     const container = document.getElementById('activityResponseChartsContainer');
-    const records = (sourceRecords || []).filter(record => activityCategory(record) === type);
+    const records = (sourceRecords || []).filter(record => isInManagerActivityScope(record) && activityCategory(record) === type);
     if (!records.length) {
       container.innerHTML = `<div style="background:#fff;border:1px solid #BFDBFE;border-radius:10px;padding:14px;color:#1D4ED8">No hay registros de ${activityCategoryLabel(type)} dentro de la búsqueda actual.</div>`;
       return;
@@ -6312,7 +6479,7 @@
 
   window.renderActivityPerformanceDashboard = function(sourceRecords = _activityAnalysisData || _activitiesFiltered) {
     const container = document.getElementById('activityPerformanceContainer');
-    const records = sourceRecords || [];
+    const records = (sourceRecords || []).filter(isInManagerActivityScope);
     if (!records.length) {
       resetActivityPerformanceExport();
       container.innerHTML = '<div style="background:#fff;border:1px solid #BBF7D0;border-radius:10px;padding:14px;color:#166534">No hay actividades en la búsqueda actual. Ajusta filtros y presiona Buscar antes de generar el análisis.</div>';
@@ -6359,7 +6526,7 @@
     const conversionRate = citas ? Math.round((altas / citas) * 100) : 0;
     const topUser = users[0];
     const topPlaza = plazas[0];
-    container.innerHTML = `<div style="font-weight:900;color:#166534;margin-bottom:4px">Análisis general · ${records.length} actividad(es) filtrada(s)</div><div style="font-size:12px;color:#475569;margin-bottom:13px">Los indicadores sirven para retroalimentar carga de trabajo, seguimiento y oportunidades de mejora; no sustituyen metas formales por puesto.</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:15px"><div style="background:#fff;border:1px solid #BBF7D0;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#14532D">${records.length}</div><div style="font-size:11px;color:#166534">Actividades totales</div></div><div style="background:#fff;border:1px solid #DDD6FE;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#6D28D9">${general}</div><div style="font-size:11px;color:#5B21B6">General</div></div><div style="background:#fff;border:1px solid #BBF7D0;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#16A34A">${cobranza}</div><div style="font-size:11px;color:#166534">Cobranza</div></div><div style="background:#fff;border:1px solid #BFDBFE;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#2563EB">${prospeccion}</div><div style="font-size:11px;color:#1D4ED8">Prospección</div></div><div style="background:#fff;border:1px solid #DDD6FE;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#6D28D9">${appointmentRate}%</div><div style="font-size:11px;color:#5B21B6">Prospección con cita</div></div><div style="background:#fff;border:1px solid #FEF3C7;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#B45309">${conversionRate}%</div><div style="font-size:11px;color:#92400E">Citas convertidas en alta</div></div></div><div class="activity-performance-grid"><article id="activityCollaboratorCard" class="activity-collaborator-card" style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px;min-width:0"><button id="activityCollaboratorExportButton" type="button" class="activity-collaborator-export" onclick="window.downloadActivityCollaboratorsExcel()" title="Descargar Excel de los colaboradores que aparecen en esta gráfica, sin nuevas consultas"><span>Actividad por colaborador</span><small>Descargar Excel</small></button><div style="font-size:11px;color:#64748B;margin:3px 0 8px">Una barra apilada por persona; la longitud refleja el total y cada color su tipo de actividad.</div>${collaboratorChart}</article><article id="activityBranchBarsCard" style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px;min-width:0"><div style="font-size:15px;font-weight:900;color:#14532D">Barras por sucursal</div><div style="font-size:11px;color:#64748B;margin:3px 0 10px">Volumen de General, Cobranza y Prospección por plaza.</div>${doubleBars(plazas, maxPlaza, 'Sucursal')}</article><article style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px"><div style="font-size:15px;font-weight:900;color:#14532D">Ritmo diario de operación</div><div style="font-size:11px;color:#64748B;margin:3px 0 10px">Total de actividades por día del periodo filtrado.</div>${dailyBars}</article><article style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px"><div style="font-size:15px;font-weight:900;color:#14532D">Lectura para retroalimentación</div><div style="font-size:12px;color:#475569;line-height:1.6;margin-top:8px"><div>• Mayor volumen individual: <b>${activityText(topUser?.name || '—')}</b> con ${topUser?.total || 0} actividad(es).</div><div>• Plaza con mayor volumen: <b>${activityText(topPlaza?.plaza || '—')}</b> con ${topPlaza?.total || 0} actividad(es).</div><div>• Actividades Generales: <b>${general}</b>.</div><div>• Prospecciones que generan cita: <b>${citas} de ${prospeccion}</b> (${appointmentRate}%).</div><div>• Citas con alta registrada: <b>${altas} de ${citas}</b> (${conversionRate}%).</div><div>• Gestiones de pago informadas: <b>${payments}</b>.</div><div style="margin-top:8px;color:#166534;font-weight:800">Usa estos datos para conversar sobre cobertura, seguimiento y cumplimiento, definiendo metas por puesto antes de evaluar desempeño.</div></div></article></div>`;
+    container.innerHTML = `<div style="font-weight:900;color:#166534;margin-bottom:4px">Análisis general · ${records.length} actividad(es) filtrada(s)</div><div style="font-size:12px;color:#475569;margin-bottom:13px">Los indicadores sirven para retroalimentar carga de trabajo, seguimiento y oportunidades de mejora; no sustituyen metas formales por puesto.</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:15px"><div style="background:#fff;border:1px solid #BBF7D0;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#14532D">${records.length}</div><div style="font-size:11px;color:#166534">Actividades totales</div></div><div style="background:#fff;border:1px solid #DDD6FE;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#6D28D9">${general}</div><div style="font-size:11px;color:#5B21B6">General</div></div><div style="background:#fff;border:1px solid #BBF7D0;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#16A34A">${cobranza}</div><div style="font-size:11px;color:#166534">Cobranza</div></div><div style="background:#fff;border:1px solid #BFDBFE;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#2563EB">${prospeccion}</div><div style="font-size:11px;color:#1D4ED8">Prospección</div></div><div style="background:#fff;border:1px solid #DDD6FE;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#6D28D9">${appointmentRate}%</div><div style="font-size:11px;color:#5B21B6">Prospección con cita</div></div><div style="background:#fff;border:1px solid #FEF3C7;border-radius:12px;padding:12px"><div style="font-size:23px;font-weight:900;color:#B45309">${conversionRate}%</div><div style="font-size:11px;color:#92400E">Citas convertidas en alta</div></div></div><div class="activity-performance-grid"><article id="activityCollaboratorCard" class="activity-collaborator-card" style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px;min-width:0">${activityCanExport() ? '<button id="activityCollaboratorExportButton" type="button" class="activity-collaborator-export" onclick="window.downloadActivityCollaboratorsExcel()" title="Descargar Excel de los colaboradores que aparecen en esta gráfica, sin nuevas consultas"><span>Actividad por colaborador</span><small>Descargar Excel</small></button>' : '<div style="font-size:15px;font-weight:900;color:#14532D">Actividad por colaborador</div>'}<div style="font-size:11px;color:#64748B;margin:3px 0 8px">Una barra apilada por persona; la longitud refleja el total y cada color su tipo de actividad.</div>${collaboratorChart}</article><article id="activityBranchBarsCard" style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px;min-width:0"><div style="font-size:15px;font-weight:900;color:#14532D">Barras por sucursal</div><div style="font-size:11px;color:#64748B;margin:3px 0 10px">Volumen de General, Cobranza y Prospección por plaza.</div>${doubleBars(plazas, maxPlaza, 'Sucursal')}</article><article style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px"><div style="font-size:15px;font-weight:900;color:#14532D">Ritmo diario de operación</div><div style="font-size:11px;color:#64748B;margin:3px 0 10px">Total de actividades por día del periodo filtrado.</div>${dailyBars}</article><article style="background:#fff;border:1px solid #BBF7D0;border-radius:14px;padding:14px"><div style="font-size:15px;font-weight:900;color:#14532D">Lectura para retroalimentación</div><div style="font-size:12px;color:#475569;line-height:1.6;margin-top:8px"><div>• Mayor volumen individual: <b>${activityText(topUser?.name || '—')}</b> con ${topUser?.total || 0} actividad(es).</div><div>• Plaza con mayor volumen: <b>${activityText(topPlaza?.plaza || '—')}</b> con ${topPlaza?.total || 0} actividad(es).</div><div>• Actividades Generales: <b>${general}</b>.</div><div>• Prospecciones que generan cita: <b>${citas} de ${prospeccion}</b> (${appointmentRate}%).</div><div>• Citas con alta registrada: <b>${altas} de ${citas}</b> (${conversionRate}%).</div><div>• Gestiones de pago informadas: <b>${payments}</b>.</div><div style="margin-top:8px;color:#166534;font-weight:800">Usa estos datos para conversar sobre cobertura, seguimiento y cumplimiento, definiendo metas por puesto antes de evaluar desempeño.</div></div></article></div>`;
   };
 
   window.searchActivities = async function(options = {}) {
@@ -6454,7 +6621,7 @@
   }
 
   function activityCanUseProspectCalendar() {
-    return activityCanManageAll() || activityIsAdministrative() || activityIsManagerScope();
+    return activityCanExport();
   }
 
   function calendarAllowedPlazas() {
@@ -6476,6 +6643,7 @@
   }
 
   window.selectProspectCalendarPlaza = async function(plaza) {
+    if (!activityCanUseProspectCalendar()) return;
     const selected = normaliseActivityText(plaza);
     if (!calendarAllowedPlazas().includes(selected)) return;
     _prospectCalendarPlaza = selected;
@@ -6485,6 +6653,8 @@
   };
 
   async function loadProspectCalendar() {
+    if (!activityCanUseProspectCalendar()) return;
+    const context = activityEnsureQueryContext();
     const month = _prospectCalendarMonth;
     const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
     const plaza = _prospectCalendarPlaza;
@@ -6500,6 +6670,7 @@
         get(ref(database, `${base}/citas`)),
         get(ref(database, `${base}/promesas`)),
       ]);
+      if (!activityCanUseProspectCalendar() || context !== activityQueryContextKey() || plaza !== _prospectCalendarPlaza || month !== _prospectCalendarMonth) return;
       _prospectCalendarAppointments = [];
       _activityCalendarPromises = [];
       if (appointmentSnap?.exists()) appointmentSnap.forEach(child => {
@@ -6519,6 +6690,7 @@
       });
       renderProspectCalendar();
     } catch (error) {
+      if (!activityCanUseProspectCalendar() || context !== activityQueryContextKey() || plaza !== _prospectCalendarPlaza || month !== _prospectCalendarMonth) return;
       grid.innerHTML = `<div style="grid-column:1/-1;background:#FEF2F2;padding:24px;border-radius:12px;color:#B91C1C">❌ No se pudieron cargar las citas y promesas: ${activityText(error.message)}</div>`;
     }
   }
@@ -6559,19 +6731,21 @@
   }
 
   window.openProspectAppointmentsCalendar = async function() {
-    if (!activityCanUseProspectCalendar()) { alert('El Calendario de Actividades está disponible para Gerencia y Administrativo.'); return; }
+    if (!activityCanUseProspectCalendar()) return;
     renderProspectCalendarPlazaControls();
     document.getElementById('prospectCalendarModal').style.display = 'block';
     await loadProspectCalendar();
   };
   window.closeProspectAppointmentsCalendar = function() { document.getElementById('prospectCalendarModal').style.display = 'none'; };
-  window.moveProspectCalendar = async function(delta) { _prospectCalendarMonth = new Date(_prospectCalendarMonth.getFullYear(), _prospectCalendarMonth.getMonth() + Number(delta || 0), 1); await loadProspectCalendar(); };
+  window.moveProspectCalendar = async function(delta) { if (!activityCanUseProspectCalendar()) return; _prospectCalendarMonth = new Date(_prospectCalendarMonth.getFullYear(), _prospectCalendarMonth.getMonth() + Number(delta || 0), 1); await loadProspectCalendar(); };
   window.selectProspectCalendarDay = function(dateKey) {
+    if (!activityCanUseProspectCalendar()) return;
     _prospectCalendarSelectedDate = dateKey;
     renderProspectCalendar();
     document.getElementById('prospectCalendarDayDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   window.moveProspectCalendarDay = async function(delta) {
+    if (!activityCanUseProspectCalendar()) return;
     const selected = _prospectCalendarSelectedDate ? new Date(`${_prospectCalendarSelectedDate}T12:00:00`) : new Date();
     selected.setDate(selected.getDate() + Number(delta || 0));
     _prospectCalendarSelectedDate = prospectDateKey(selected);
@@ -7283,6 +7457,7 @@
   }
 
   window.exportActivitiesCsv = async function(type) {
+    if (!activityCanExport()) return;
     if (_activityExportInFlight || document.getElementById('activityExportLocalEvidence')?.disabled) return;
     if (!['GENERAL', 'COBRANZA', 'PROSPECCION'].includes(type)) { alert('Selecciona un tipo válido para exportar.'); return; }
     const current = currentActivityFilterCriteria();
@@ -7296,7 +7471,7 @@
     const contextKey = activityExportContextKey();
     const localEvidence = !!document.getElementById('activityExportLocalEvidence')?.checked;
     const ensureActive = () => {
-      if (contextKey !== activityExportContextKey() || localEvidence !== !!document.getElementById('activityExportLocalEvidence')?.checked) throw new Error('La sesión o los filtros cambiaron. Exportación cancelada; vuelve a pulsar el botón con la búsqueda deseada.');
+      if (!activityCanExport() || contextKey !== activityExportContextKey() || localEvidence !== !!document.getElementById('activityExportLocalEvidence')?.checked) throw new Error('La sesión o los filtros cambiaron. Exportación cancelada; vuelve a pulsar el botón con la búsqueda deseada.');
     };
     const criteria = { ...current, type, actions: new Set(current.actions) };
     if (localEvidence) _activityLocalEvidenceSelection = null;
@@ -7501,6 +7676,8 @@
   window.viewActivityAttachments = async function(id) {
     const record = activityRecordById(id);
     if (!record) { alert('No se encontró la actividad.'); return; }
+    if (!isInManagerActivityScope(record)) return;
+    const context = activityEnsureQueryContext();
     const modal = document.getElementById('photoModal');
     const image = document.getElementById('modalImg');
     const info = document.getElementById('modalInfo');
@@ -7511,6 +7688,7 @@
     modal.classList.add('active');
     try {
       const snap = await get(ref(database, `gestor_photos/${id}`));
+      if (context !== activityQueryContextKey()) return;
       recordPanelDataUsage('PANEL_ACTIVITY_PHOTO_VIEW', {
         records: snap.exists() ? 1 : 0,
         payload: snap.val(),
@@ -8919,6 +9097,7 @@
   };
 
   window.downloadFotosActividades = async function() {
+    if (!activityCanExport()) return;
     if (_activityPhotoExportInFlight || _activityExportInFlight) return;
     const localMode = !!document.getElementById('activityExportLocalEvidence')?.checked;
     const selection = _activityLocalEvidenceSelection;
@@ -8935,7 +9114,7 @@
     const scope = localMode ? `el último reporte completo de ${activityCategoryLabel(selection.type)}` : 'el resultado actualmente cargado';
     if (!confirm(`Se descargarán las fotos de ${records.length} actividad(es) de ${scope}. Si ya las tienes con el nombre evidencia~ID~tipo.jpg, no necesitas descargarlas de nuevo. ¿Continuar?`)) return;
     const ensureActive = () => {
-      if (contextKey !== activityExportContextKey() || localMode !== !!document.getElementById('activityExportLocalEvidence')?.checked || (localMode && selection !== _activityLocalEvidenceSelection)) throw new Error('La sesión, el reporte o los filtros cambiaron. Descarga de fotos cancelada.');
+      if (!activityCanExport() || contextKey !== activityExportContextKey() || localMode !== !!document.getElementById('activityExportLocalEvidence')?.checked || (localMode && selection !== _activityLocalEvidenceSelection)) throw new Error('La sesión, el reporte o los filtros cambiaron. Descarga de fotos cancelada.');
     };
     _activityPhotoExportInFlight = true;
     setActivityExportBusy(true);

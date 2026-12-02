@@ -23,7 +23,7 @@ const FUNCTION_NAMES = [
   'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview',
   'activityAnalysisPreview', 'activityRecordPath', 'loadFullActivityRecord',
   'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource',
-  'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative',
+  'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport',
   'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles',
   'activityExportValue', 'activityExportContextKey', 'setActivityExportProgress',
   'setActivityExportBusy', 'activityExportTextRecord', 'activityExportCsvQ',
@@ -76,7 +76,8 @@ function deferred() {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
-function harness({ store = {}, role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', email = 'admin@example.test', beforeRead, denyShallow = false } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ store = {}, role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'CHIHUAHUA', email = 'admin@example.test', beforeRead, denyShallow = false } = {}) {
   const nodes = Object.create(null);
   const reads = [], queryReads = [], canonicalReads = [], usage = [], alerts = [];
   const profileReads = [], scopeReads = [], shallowReads = [];
@@ -530,54 +531,19 @@ for (const type of TYPES) {
   });
 }
 
-test('GERENTE: sólo su plaza normalizada; coberturas históricas y UID propio no abren otra sucursal', async () => {
-  const h = harness({ role: 'GERENTE', plaza: ' chihuáhua ' });
-  const good = record(h, 0);
-  const foreign = record(h, 1, 'GENERAL', { plaza: 'TAMPICO', user_uid: 'session-synthetic' });
-  install(h, [good, foreign], 'activity_summaries/plazas/CHIHUAHUA');
-  h.node('activityUser').value = 'jose diaz';
-  await h.node('activityExportGENERAL').click();
-  const csv = await csvDownload(h, 'GENERAL', 1);
-  assert.equal(csv.cell(0, 'ID de actividad'), good.id);
-  assert.ok(h.queryReads.every(read => read.route === 'activity_summaries/plazas/CHIHUAHUA'));
-  assert.deepEqual(h.canonicalReads.map(read => read.route), [`gestor_activities/${good.id}`]);
-  assert.equal(h.reads.filter(read => read === 'users').length, 0, 'Gerente no consulta directorio general');
-  const blocked = harness({ role: 'GERENTE', plaza: 'CHIHUAHUA' });
-  blocked.node('activityPlaza').value = 'TAMPICO';
-  await blocked.node('activityExportGENERAL').click();
-  assertNoDownload(blocked, /alcance del gerente/);
-  assert.equal(blocked.reads.length, 2, 'Sólo valida rol/plaza actuales del usuario autenticado');
-  assert.equal(blocked.queryReads.length, 0);
-  assert.equal(blocked.canonicalReads.length, 0);
-});
-
-for (const plaza of ['TAMPICO', 'MADERO']) {
-  test(`excepción Tampico–Madero: únicamente correo autorizado permite exportar ${plaza}`, async () => {
-    const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'gerente.tampico@fredinero.com' });
-    h.node('activityPlaza').value = plaza;
-    const good = record(h, 0, 'GENERAL', { plaza });
-    const other = record(h, 1, 'GENERAL', { plaza: 'CHIHUAHUA' });
-    install(h, [good, other], `activity_summaries/plazas/${plaza}`);
-    await h.node('activityExportGENERAL').click();
-    const csv = await csvDownload(h, 'GENERAL', 1);
-    assert.equal(csv.cell(0, 'Plaza'), plaza);
-    assert.deepEqual(h.canonicalReads.map(read => read.route), [`gestor_activities/${good.id}`]);
-    const unauthorized = harness({ role: 'GERENTE', plaza: plaza === 'MADERO' ? 'TAMPICO' : 'CHIHUAHUA', email: 'otra.gerencia@example.test' });
-    unauthorized.node('activityPlaza').value = plaza;
-    await unauthorized.node('activityExportGENERAL').click();
-    assertNoDownload(unauthorized, /alcance/);
-    assert.equal(unauthorized.reads.length, 2, 'Sólo lecturas escalares del perfil autenticado');
-    assert.equal(unauthorized.queryReads.length, 0);
-    assert.equal(unauthorized.canonicalReads.length, 0);
+// Cambio de requisito: ninguna plaza sucursal puede exportar, ni soporte ni la antigua excepción.
+for (const [plaza, email] of [['CHIHUAHUA', 'gerente.local@example.test'], ['TAMPICO', 'gerente.tampico@fredinero.com'], ['TAMPICO', 'soporte@fredinero.com']]) {
+  test(`sucursal ${plaza}/${email}: exportación directa denegada antes de perfil o consultas`, async () => {
+    const h = harness({ role: 'GERENTE', plaza, email });
+    install(h, [record(h, 0)], 'activity_summaries/plazas/CHIHUAHUA');
+    for (const type of TYPES) await h.window.exportActivitiesCsv(type);
+    assert.equal(h.downloads.length, 0); assert.equal(h.reads.length, 0); assert.deepEqual(h.forbidden, []);
   });
 }
-
-test('Soporte mantiene alcance global aun con perfil GERENTE; usa plaza seleccionada sin heredar restricciones del gerente', async () => {
-  const h = harness({ role: 'GERENTE', plaza: 'TAMPICO', email: 'soporte@fredinero.com' });
-  h.node('activityPlaza').value = 'CHIHUAHUA';
-  install(h, [record(h, 0)], 'activity_summaries/plazas/CHIHUAHUA');
-  await h.node('activityExportGENERAL').click();
-  await csvDownload(h, 'GENERAL', 1);
+test('Soporte en plaza ADMINISTRATIVO conserva exportación global aunque su rol sea GERENTE', async () => {
+  const h = harness({ role: 'GERENTE', plaza: 'ADMINISTRATIVO', email: 'soporte@fredinero.com' });
+  h.node('activityPlaza').value = 'CHIHUAHUA'; install(h, [record(h, 0)], 'activity_summaries/plazas/CHIHUAHUA');
+  await h.node('activityExportGENERAL').click(); await csvDownload(h, 'GENERAL', 1);
 });
 
 for (const indexed of [false, true]) {
@@ -739,16 +705,16 @@ const INVALID_CASES = [
   ['tipo inválido', () => {}, 'TODAS', /tipo válido/],
   ['tipo vacío', () => {}, '', /tipo válido/],
   ['tipo contradictorio', h => { h.node('activityType').value = 'COBRANZA'; }, 'GENERAL', /filtro Tipo no incluye General/],
-  ['sin auth', h => { h.auth.currentUser = null; }, 'GENERAL', /Inicia sesión/],
-  ['sin UID', h => { h.auth.currentUser.uid = ''; }, 'GENERAL', /Inicia sesión/],
-  ['sin perfil', h => { h.api.replaceProfile(null); }, 'GENERAL', /Inicia sesión/],
-  ['perfil vacío', h => { h.api.replaceProfile({}); }, 'GENERAL', /Inicia sesión/],
+  ['sin auth', h => { h.auth.currentUser = null; }, 'GENERAL', null],
+  ['sin UID', h => { h.auth.currentUser.uid = ''; }, 'GENERAL', null],
+  ['sin perfil', h => { h.api.replaceProfile(null); }, 'GENERAL', null],
+  ['perfil vacío', h => { h.api.replaceProfile({}); }, 'GENERAL', null],
 ];
 for (const [label, prepare, type, pattern] of INVALID_CASES) {
   test(`entrada inválida: ${label}, no hay consultas ni archivo`, async () => {
     const h = harness(); prepare(h);
     await h.window.exportActivitiesCsv(type);
-    assertNoDownload(h, pattern);
+    if (pattern) assertNoDownload(h, pattern); else { assert.equal(h.downloads.length, 0); assert.equal(h.alerts.length, 0); }
     assert.equal(h.reads.length, 0);
   });
 }
@@ -942,8 +908,8 @@ for (const changed of ['rol', 'plaza', 'rol ausente', 'plaza ausente', 'perfil e
 }
 
 test('validación escalar permite rol/plaza equivalentes normalizados, sin leer perfil completo ni registrar listeners', async () => {
-  const h = harness({ role: 'GERENTE', plaza: ' chihuáhua ' });
-  h.store.users['session-synthetic'] = { rol: ' gerente ', plaza: 'CHIHUAHUA', dato_privado: 'NO LEER PERFIL COMPLETO' };
+  const h = harness({ role: 'ADMINISTRATIVO', plaza: ' administrativo ' });
+  h.store.users['session-synthetic'] = { rol: ' administrativo ', plaza: 'ADMINISTRATIVO', dato_privado: 'NO LEER PERFIL COMPLETO' };
   install(h, [record(h, 0)], 'activity_summaries/plazas/CHIHUAHUA');
   await h.node('activityExportGENERAL').click();
   await csvDownload(h, 'GENERAL', 1);
@@ -1104,26 +1070,11 @@ test('índice por UID parcial: recupera coincidencias canónicas sin ampliar use
 });
 
 for (const indexState of ['ausente', 'parcial']) {
-  test(`GERENTE: índice ${indexState} recupera sólo su plaza; fuera de alcance se lee únicamente la plaza escalar`, async () => {
-    const h = harness({ role: 'GERENTE', plaza: 'CHIHUAHUA', email: 'gerente.chihuahua@example.test' });
-    const expected = [record(h, 0), record(h, 1, 'GENERAL', { id: 'old-1', created_at: BASE })];
-    const rejected = [
-      record(h, 2, 'GENERAL', { plaza: 'TAMPICO', user_uid: 'session-synthetic' }),
-      record(h, 3, 'GENERAL', { plaza: 'PLAZA HISTORICA' }),
-      record(h, 4, 'GENERAL', { plaza: '' }),
-    ];
-    install(h, [...expected, ...rejected]);
-    if (indexState === 'parcial') put(h.store, 'activity_summaries/plazas/CHIHUAHUA', { [expected[0].id]: indexRecord(expected[0]) });
+  test(`GERENTE: índice ${indexState} no permite exportar ni consulta datos`, async () => {
+    const h = harness({ role: 'GERENTE', plaza: 'CHIHUAHUA' });
+    install(h, [record(h, 0)]);
     await h.node('activityExportGENERAL').click();
-    const csv = await csvDownload(h, 'GENERAL', expected.length);
-    assert.deepEqual(csv.rows.map(row => row[0]).sort(), expected.map(row => row.id).sort());
-    assert.deepEqual(h.canonicalReads.map(read => read.route).sort(), expected.map(row => `gestor_activities/${row.id}`).sort());
-    for (const row of rejected) {
-      assert.ok(h.scopeReads.some(read => read.route === `gestor_activities/${row.id}/plaza`));
-      assert.ok(!h.canonicalReads.some(read => read.route === `gestor_activities/${row.id}`), 'No hidrata canónicos ajenos ni los propios trasladados');
-    }
-    assert.ok(h.queryReads.every(read => read.route === 'activity_summaries/plazas/CHIHUAHUA'));
-    assert.deepEqual(h.shallowReads, ['gestor_activities', 'gestor_activities/old-1'], 'La clave no-push se distingue de un contenedor sólo mediante metadatos');
+    assert.equal(h.downloads.length, 0); assert.equal(h.reads.length, 0); assert.deepEqual(h.forbidden, []);
   });
 }
 
@@ -1240,18 +1191,11 @@ for (const type of TYPES) for (const indexed of [false, true]) {
 }
 
 for (const indexState of ['ausente', 'parcial']) {
-  test(`GERENTE contenedor sin plaza: ${indexState} verifica plaza escalar por hoja, no omite hijos propios ni hidrata ajenos`, async () => {
+  test(`GERENTE contenedor sin plaza: ${indexState} no permite exportar ni consulta datos`, async () => {
     const h = harness({ role: 'GERENTE', plaza: 'CHIHUAHUA' });
-    const good = [record(h, 0), record(h, 1, 'GENERAL', { id: 'legacy_leaf_with_long_arbitrary_name' })];
-    const foreign = [record(h, 2, 'GENERAL', { plaza: 'TAMPICO', user_uid: 'session-synthetic' }), record(h, 3, 'GENERAL', { plaza: '' })];
-    put(h.store, 'gestor_activities/legacy', Object.fromEntries([...good, ...foreign].map(row => [row.id, row])));
-    if (indexState === 'parcial') put(h.store, 'activity_summaries/plazas/CHIHUAHUA', { [good[0].id]: indexRecord(good[0]) });
+    install(h, [record(h, 0)]);
     await h.node('activityExportGENERAL').click();
-    const csv = await csvDownload(h, 'GENERAL', 2);
-    assert.deepEqual(csv.rows.map(row => row[0]).sort(), good.map(row => row.id).sort());
-    assert.deepEqual(h.scopeReads.map(read => read.route).sort(), [...good, ...foreign].map(row => `gestor_activities/legacy/${row.id}/plaza`).sort());
-    assert.deepEqual(h.canonicalReads.map(read => read.route).sort(), good.map(row => `gestor_activities/legacy/${row.id}`).sort());
-    assert.ok(!h.reads.includes('gestor_activities/legacy/plaza'), 'El contenedor no es una hoja ni tiene plaza heredable');
+    assert.equal(h.downloads.length, 0); assert.equal(h.reads.length, 0); assert.deepEqual(h.forbidden, []);
   });
 }
 
@@ -1317,6 +1261,7 @@ for (const failure of ['shallow denegado', 'hoja desaparecida', 'lectura rechaza
     leafPath = `gestor_activities/legacy/${leaf.id}`;
     put(h.store, leafPath, leaf);
     await h.node('activityExportGENERAL').click();
+    if (failure === 'plaza no escalar') { assert.equal(h.downloads.length, 0); assert.equal(h.reads.length, 0); return; } // Plaza sucursal: guard central previo.
     const pattern = failure === 'lectura rechazada' ? /Lectura anidada sintética denegada/ : failure === 'hoja desaparecida' ? /registro ya no está disponible/ : failure === 'cancelada' ? /cancelada/ : /cobertura histórica/i;
     assertNoDownload(h, pattern);
     assert.ok(h.alerts.every(message => !/No hay registros/.test(message)));
@@ -1333,6 +1278,7 @@ for (const changed of ['tipo', 'plaza']) {
     put(h.store, 'activity_summaries/plazas/CHIHUAHUA', { [leaf.id]: indexRecord(leaf) });
     put(h.store, `gestor_activities/legacy/${leaf.id}`, { ...leaf, ...(changed === 'tipo' ? { tipo: 'COBRANZA' } : { plaza: 'TAMPICO' }) });
     await h.node('activityExportGENERAL').click();
+    if (changed === 'plaza') { assert.equal(h.downloads.length, 0); assert.equal(h.reads.length, 0); return; } // Guard previo para GERENTE/sucursal.
     assertNoDownload(h, /registro cambió.*no se descargó un archivo parcial/);
     assert.equal(h.canonicalReads.length, changed === 'plaza' ? 0 : 1, 'Gerencia nunca hidrata una hoja ahora ajena');
   });

@@ -21,7 +21,7 @@ const declaration = name => {
   const match = html.match(new RegExp(`^  (?:const|let) ${name} = [^\\n]+;`, 'm'));
   assert.ok(match, name); return match[0];
 };
-const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityAnalysisPreview', 'activityRecordPath', 'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles', 'consolidateActivityExportProspects', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityReadShallowKeys', 'activityCachedKeys', 'activityReadLightRecord', 'activityInitLightEntry', 'activityScanLightBatch', 'activityGetLightEntry', 'activityEnsureLightRecords', 'loadActivityAnalysisData'];
+const NAMES = ['getSelectedRoleValues', 'matchesSelectedRoles', 'normaliseActivityText', 'activityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp', 'isStoredActivityRecord', 'matchesActivityUser', 'activityMatchesSelectedActions', 'activityFilterRecordAction', 'currentActivityFilterCriteria', 'activityFilterSignature', 'activityMatchesCriteria', 'activityPageRecordMatches', 'activityPreview', 'activityAnalysisPreview', 'activityRecordPath', 'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource', 'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport', 'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles', 'consolidateActivityExportProspects', 'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityReadShallowKeys', 'activityCachedKeys', 'activityReadLightRecord', 'activityInitLightEntry', 'activityScanLightBatch', 'activityGetLightEntry', 'activityEnsureLightRecords', 'loadActivityAnalysisData'];
 NAMES.push('activityCopyDisplayMetadata', 'activityDisplayLinkedPath', 'activityDisplayPaymentLinks', 'activityReadDisplayRootIdentity', 'hydrateActivityDisplayMetadata', 'buildActivityDisplayItems');
 const STATES = ['ACTIVITY_RESULTS_PAGE_SIZE', 'FIREBASE_PUSH_ID_CHARS', 'PANEL_PLAZAS', 'TAMPICO_MADERO_MANAGER_EMAIL', 'ACTIVITY_QUERY_TTL_MS', 'ACTIVITY_LIGHT_FIELDS', '_activityQueryEntries', '_activityMetadataCache', '_activityQueryGeneration', '_activityQueryContext', '_activityLightReads', '_activityLightWaiters', '_activitySearchRun', '_activityUserDirectory', '_activityPageSession', '_activityAnalysisData', '_activityAnalysisSignature', '_activityAnalysisLoading', '_activityDetailCache', '_activitiesData', '_activitiesFiltered', '_activitiesVisibleCount'];
 const DAY = '2026-11-06', BASE = new Date(`${DAY}T10:00:00`).getTime();
@@ -30,7 +30,8 @@ function snapshot(value, key = '') {
     for (const [id, row] of Object.entries(value || {}).sort(([a], [b]) => a.localeCompare(b))) if (callback(snapshot(row, id)) === true) break;
   } };
 }
-function harness({ store = {}, role = 'ADMINISTRATIVO', plaza = 'CHIHUAHUA', beforeRead, denyShallow = false, shallowResponse } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ store = {}, role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'CHIHUAHUA', beforeRead, denyShallow = false, shallowResponse } = {}) {
   const nodes = {}, reads = [], restReads = [], payloads = [], usage = [], alerts = [], forbidden = [];
   let inFlight = 0, maxInFlight = 0, gpsResets = 0, renders = 0, context, time = Date.now();
   const node = id => nodes[id] ||= { value: '', innerHTML: '', textContent: '', style: {}, setAttribute() {} };
@@ -167,8 +168,8 @@ test('GERENTE scope estricto: verificación sólo plaza mínima fuera alcance; d
   assert.deepEqual(ids(results), ids(rows.filter(row => row.plaza === 'CHIHUAHUA')));
   const outside = new Set(rows.filter(row => row.plaza !== 'CHIHUAHUA').map(row => row.id));
   assert.ok(h.reads.filter(read => typeof read === 'string' && read.startsWith('gestor_activities/')).every(read => !outside.has(read.split('/')[1]) || read.endsWith('/plaza')));
-  h.node('activityPlaza').value = 'PLAZA HISTORICA'; assert.equal(await h.searchAnalysisPage(), false);
-  assert.match(h.node('activitiesTableContainer').innerHTML, /alcance del gerente/);
+  h.node('activityPlaza').value = 'PLAZA HISTORICA'; assert.equal(await h.searchAnalysisPage(), true);
+  assert.equal(h.api.currentActivityFilterCriteria().plaza, 'CHIHUAHUA', 'Filtro oculto inyectado no cambia plaza propia');
 });
 
 test('índice ausente completo y ausencia de permisos shallow producen cobertura exacta o error explícito, nunca cero silencioso', async () => {

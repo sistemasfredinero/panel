@@ -35,12 +35,13 @@ def action(name):
 SOURCES = {name: (ROOT / 'excel-local' / name).read_text() for name in ['FredineroEvidencias.bas', 'INSTRUCCIONES.txt']}
 FUNCTIONS = ['activityExportContextKey', 'setActivityExportProgress', 'setActivityExportBusy', 'activityExportTextRecord',
              'activityExportCsvQ', 'activityExportValue', 'downloadActivitiesCsv', 'downloadActivitiesLocalEvidence',
-             'validateActivityExportProfile', 'descargarBlob']
+             'validateActivityExportProfile', 'descargarBlob', 'activityCanManageAll', 'activityIsAdministrative',
+             'activityCanExport', 'applyActivityPlazaAccess', 'setActivityModalVisibility']
 SCRIPT = r'''
 const JSZip=window.JSZip;
 const auth={currentUser:{uid:'synthetic-session',email:'synthetic@example.invalid'}};
 const database={};
-let _activityProfile={rol:'ADMINISTRATIVO',plaza:'PLAZA SINTETICA'},_activityExportInFlight=false;
+let _activityProfile={rol:'ADMINISTRATIVO',plaza:'ADMINISTRATIVO'},_activityExportInFlight=false;
 let _activityLocalEvidenceSelection=null,_activityPhotoExportInFlight=false,_activityLocalEvidenceAssets=null;
 let _activitiesFiltered=[{id:'SCREEN_ONLY_DO_NOT_EXPORT'}];
 window.qa={photoReads:[],profileReads:[],assets:[],alerts:[],confirmations:[],usage:[],delay:false,failAssets:false,blocked:[]};
@@ -49,7 +50,7 @@ window.confirm=text=>{qa.confirmations.push(text);return true;};
 function ref(db,path){return path;}
 async function get(path){
  if(/^users\/synthetic-session\/(rol|plaza)$/.test(path)){
-  qa.profileReads.push(path);return {val:()=>path.endsWith('/rol')?'ADMINISTRATIVO':'PLAZA SINTETICA'};
+  qa.profileReads.push(path);return {val:()=>'ADMINISTRATIVO'};
  }
  if(!/^gestor_photos\/synthetic_[0-9]+_ABC123$/.test(path)){qa.blocked.push(path);throw Error('Lectura prohibida '+path);}
  qa.photoReads.push(path);
@@ -132,6 +133,7 @@ with sync_playwright() as p:
     page.add_script_tag(path=str(ROOT / 'activity-local-evidence.js'))
     page.evaluate('(sources)=>window.qaSources=sources', SOURCES)
     page.add_script_tag(content=SCRIPT)
+    page.evaluate('applyActivityPlazaAccess()')
     errors=[]
     downloads=[]
     page.on('pageerror', lambda error: errors.append(str(error)))

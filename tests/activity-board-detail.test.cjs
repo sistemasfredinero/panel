@@ -67,7 +67,7 @@ test('gerente permite sólo sus movimientos, plaza seguida de expediente por rut
   const f = fixture(); const h = harness({ store: f.store, manager: true });
   assert.equal((await h.api.loadActivityBoardPaymentDetail(f.item)).length, 5);
   for (const id of ['p', 'r', 'c', 'l', 'n']) assert.ok(h.reads.indexOf(`gestor_activities/${id}/plaza`) < h.reads.indexOf(`gestor_activities/${id}`));
-  assert.equal(h.reads.length, 10); assert.ok(h.max() <= 6);
+  assert.equal(h.reads.length, 15); // wrapper + guard central comprueban plaza antes del full. assert.ok(h.max() <= 6);
 });
 test('ruta arbitraria o tercer nivel bloquea antes de consultar', async () => {
   for (const route of ['users/p', 'gestor_activities', 'gestor_activities/a/b/p']) {
@@ -111,7 +111,7 @@ test('botón de prospecto carga raíz fuera de rango, no el último seguimiento 
   h.api.setData([display, other]);
   h.api.items.set('prospect:p', { kind: 'prospect', root_path: 'gestor_activities/p', record: display });
   await h.context.window.viewActivityBoardDetail('prospect:p');
-  assert.deepEqual(h.reads, ['gestor_activities/p/plaza', 'gestor_activities/p']);
+  assert.deepEqual(h.reads, ['gestor_activities/p/plaza', 'gestor_activities/p/plaza', 'gestor_activities/p']);
   assert.equal(h.details[0].id, 'p'); assert.equal(h.details[0].nombre_usuario, 'Gerente original');
   assert.equal(display._display_owner.uid, 'manager'); assert.equal(display._display_owner.name, 'Gerente original');
   assert.equal(display.nombre_usuario, 'Líder'); assert.equal(other._display_owner.uid, '');

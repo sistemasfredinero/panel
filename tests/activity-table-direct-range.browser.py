@@ -65,7 +65,7 @@ def extract():
         add('a', name)
     for name in ['estimateDataUsageBytes', 'firebasePushIdBoundary', 'activityFilterSignature',
                  'currentActivityFilterCriteria', 'buildActivityDisplayItems',
-                 'renderActivityBoard', 'renderActivityBoardCard', 'resetActivityBoardState']:
+                 'renderActivityBoard', 'renderActivityBoardCard', 'resetActivityBoardState', 'applyActivityPlazaAccess']:
         add('f', name)
     # Eventos reales de cancelación: únicamente bloques cuyo contenido invoca
     # cancelación directa de tabla. No inventar listeners ni cargar Firebase.
@@ -130,7 +130,7 @@ window.fetch=async(url,options)=>{
 };
 '''
 POST = r'''
-_activityProfile={rol:'ADMINISTRATIVO',plaza:'TAMPICO'};
+_activityProfile={rol:'ADMINISTRATIVO',plaza:'ADMINISTRATIVO'};
 const base=new Date('2026-10-01T10:00:00').getTime(),outsideDays=['2026-09-30','2026-10-02','2026-11-01'];
 const makeId=(ts,i)=>firebasePushIdBoundary(ts,'-').slice(0,8)+String(i).padStart(12,'0');
 let expected=[];
@@ -188,7 +188,7 @@ def make_script():
         'PENDIENTE: Buscar todavía no invoca el loader directo de tabla. '
         'Aplicar implementación y volver a ejecutar; no se ejecutó fuente vieja.')
     denied_code = '\n'.join('const ' + name + '=deny(' + json.dumps(name) + ');' for name in sorted(DENIED))
-    return SDK + '\n' + denied_code + '\n' + code + '\n' + POST, manifest
+    return SDK + '\n' + denied_code + '\n' + code + '\n' + POST + '\napplyActivityPlazaAccess();', manifest
 
 
 def document():

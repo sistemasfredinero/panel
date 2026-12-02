@@ -265,13 +265,13 @@ test('gerente no sustituye cobertura de plazas por UID no validado ni perfil de 
   h.store.users = { target: { nombre_completo: 'José Díaz', correo: 'jose@example.test' } };
   h.node('activityUser').value = 'José Díaz'; h.node('activityPlaza').value = 'MADERO';
   assert.equal(await h.searchAnalysisPage(), true);
-  assert.equal(h.api.page().sourcePath, 'activity_summaries/plazas/MADERO');
+  assert.equal(h.api.page().sourcePath, 'activity_summaries/plazas/TAMPICO');
   assert.equal(h.api.page().scanned, 102); assert.equal(h.api.page().hasMore, true);
   assert.ok(!h.reads.some(read => read === 'notice_directory/by_uid' || typeof read === 'string' && read.startsWith('users/') || read.route?.startsWith('activity_summaries/users/')));
   assert.ok(!h.restReads.includes('users'));
   const all = await h.api.loadActivityAnalysisData();
-  assert.deepEqual(ids(all), [rows[0].id]);
-  assert.ok(leaves(h).every(route => h.store.gestor_activities[route.split('/')[1]]?.plaza === 'MADERO' || route.endsWith('/plaza')));
+  assert.deepEqual(ids(all), ids(rows.filter(row => row.plaza === 'TAMPICO')));
+  assert.ok(leaves(h).every(route => h.store.gestor_activities[route.split('/')[1]]?.plaza === 'TAMPICO' || route.endsWith('/plaza')));
 });
 
 test('índice UID candidato denegado: fallback general acotado y sin reintentos automáticos', async () => {

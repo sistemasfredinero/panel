@@ -19,6 +19,8 @@ selected = {}
 roots = ['renderActivityPerformanceDashboard', 'downloadActivityCollaboratorsExcel', 'showActivityPerformanceTooltip', 'hideActivityPerformanceTooltip', 'tidyActivityDataReading']
 
 def add(kind, name):
+    if name in {'auth', 'database', 'app', 'firebaseConfig'}:
+        return
     key = kind + ':' + name
     if key in selected:
         return
@@ -37,7 +39,7 @@ def add(kind, name):
 for name in roots:
     add('a', name)
 declarations = sorted((value for key,value in selected.items() if key.startswith('d:')), key=html.index)
-code = '\n'.join(declarations + [value for key,value in selected.items() if not key.startswith('d:')])
+code = "const auth={currentUser:{uid:'offline-admin',email:'qa@example.invalid'}};\n" + '\n'.join(declarations + [value for key,value in selected.items() if not key.startswith('d:')]) + "\n_activityProfile={rol:'ADMINISTRATIVO',plaza:'ADMINISTRATIVO'};"
 css = '\n'.join(re.findall(r'<style>([\s\S]*?)</style>', html))
 rows = []
 plazas = ['TAMPICO','VALLES','MADERO','PAPANTLA','MANTE','XALAPA','POZA','TUXPAN','SALTILLO','CHIHUAHUA']

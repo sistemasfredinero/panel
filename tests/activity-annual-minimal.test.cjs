@@ -42,7 +42,8 @@ function yearRange(year = 2026) {
   return { start: new Date(year, 0, 1).getTime(), end: new Date(year + 1, 0, 1).getTime() - 1 };
 }
 
-function harness({ role = 'ADMINISTRATIVO', plaza = 'TAMPICO', email = 'administracion@fredinero.com', store = {}, beforeRead } = {}) {
+// Requisito por campo PLAZA: los casos globales usan ADMINISTRATIVO; GERENTE conserva sucursal local.
+function harness({ role = 'ADMINISTRATIVO', plaza = role === 'ADMINISTRATIVO' ? 'ADMINISTRATIVO' : 'TAMPICO', email = 'administracion@fredinero.com', store = {}, beforeRead } = {}) {
   const reads = [], usage = [], alerts = [], downloads = [], sheets = [], refs = [], queries = [], elements = new Map();
   let now = yearRange().start, context;
   const sdkRef = Symbol('ref'), sdkQuery = Symbol('query'), sdkConstraint = Symbol('constraint');
@@ -148,7 +149,7 @@ function harness({ role = 'ADMINISTRATIVO', plaza = 'TAMPICO', email = 'administ
   ];
   const functions = [
     'activityText', 'normaliseActivityText', 'activityCategory', 'activityCreatedTimestamp', 'firebasePushIdBoundary', 'firebasePushIdTimestamp',
-    'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'isInManagerActivityScope', 'prospectSectionPlazas',
+    'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport', 'isInManagerActivityScope', 'prospectSectionPlazas',
     'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext', 'activityBoundedRead', 'activityCachedKeys',
     'estimateDataUsageBytes', 'annualFeedbackRole', 'setActivityModalVisibility', 'resetAnnualFeedbackState', 'annualFeedbackPreview',
     'loadAnnualFeedbackActivities', 'loadAnnualFeedbackMembers', 'annualFeedbackWorksheet', 'downloadAnnualFeedbackWorkbook',
@@ -316,19 +317,16 @@ test('gerente local: sólo plaza seleccionada y hoja canónica /plaza; UID propi
   const before = h.reads.length;
   await assert.rejects(h.context.loadAnnualFeedbackActivities(['MADERO'], range.start, range.end), /Alcance/);
   h.dom('annualFeedbackPlaza').value = 'CHIHUAHUA'; await h.load();
-  assert.equal(h.reads.length, before); assert.equal(h.alerts.length, 1);
+  assert.equal(h.reads.length, before); assert.equal(h.alerts.length, 0); // Denegación silenciosa antes de cargar.
 });
 
-test('excepción gerente Tampico–Madero: modal limita opciones y consulta sólo Madero cuando se elige Madero', async () => {
+test('excepción Tampico–Madero revocada: modal y carga anual denegados sin lecturas', async () => {
   const h = harness({ role: 'GERENTE', email: 'gerente.tampico@fredinero.com' }); members(h);
-  fixture(h); fixture(h, { plaza: 'MADERO', uid: 'u2' }); fixture(h, { plaza: 'CHIHUAHUA' });
+  fixture(h); fixture(h, { plaza: 'MADERO', uid: 'u2' });
   h.context.window.openAnnualFeedbackModal();
-  assert.equal(h.dom('annualFeedbackPlaza').value, 'TAMPICO');
-  assert.deepEqual(h.dom('annualFeedbackPlaza').options.filter(option => !option.disabled).map(option => option.value), ['TAMPICO', 'MADERO']);
-  h.dom('annualFeedbackPlaza').value = 'MADERO'; h.dispatch('annualFeedbackPlaza', 'change'); await h.load();
-  assert.deepEqual(summaries(h).map(entry => entry.path), ['activity_summaries/plazas/MADERO']);
-  assert.equal(h.result().stats.length, 1); assert.equal(h.result().stats[0].uid, 'u2'); assert.equal(h.result().stats[0].general, 1);
-  assert.ok(h.reads.filter(entry => entry.path.startsWith('gestor_activities/')).every(entry => entry.path.endsWith('/plaza')));
+  assert.equal(h.dom('annualFeedbackModal').style.display, 'none');
+  h.dom('annualFeedbackPlaza').value = 'MADERO'; await h.load();
+  assert.equal(h.reads.length, 0); assert.equal(h.result(), null);
 });
 
 test('directorio notice_directory/by_uid + shallow(users): nombres/roles ligeros y UID existentes, cero perfiles/tokens/métricas', async () => {
@@ -500,7 +498,7 @@ test('cambio Auth y limpieza real de caché durante lectura: cuenta nueva no rec
   members(h); fixture(h); fixture(h, { plaza: 'MADERO', uid: 'u2' }); h.dom('annualFeedbackPlaza').value = 'TAMPICO';
   const old = h.load();
   h.context.auth.currentUser = { uid: 'new-account', email: 'gerente.madero@fredinero.com' };
-  h.setProfile({ rol: 'GERENTE', plaza: 'MADERO' }); h.context.invalidateActivityQueryCache();
+  h.setProfile({ rol: 'ADMINISTRATIVO', plaza: 'ADMINISTRATIVO' }); h.context.invalidateActivityQueryCache();
   h.dom('annualFeedbackPlaza').value = 'MADERO'; blocked = false; await h.load();
   const current = h.result(), content = h.dom('annualFeedbackContainer').innerHTML;
   gate.resolve(); await old;
