@@ -19,8 +19,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / 'index.html').read_text()
-OUT = Path('/tmp/direct-table-browser-evidence')
-OUT.mkdir(exist_ok=True)
+OUT = Path('/home/ubuntu/qa-activity-count/direct-range')
+OUT.mkdir(parents=True, exist_ok=True)
 
 # Igual frontera de extracción de los harness existentes, sin modificarlos.
 FUNCTIONS = {m[1]: m[0] for m in re.finditer(

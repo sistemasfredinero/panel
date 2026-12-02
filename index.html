@@ -476,7 +476,7 @@
   </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="./activity-local-evidence.js?v=20261202"></script>
+  <script src="./activity-local-evidence.js?v=20261202-counts"></script>
 </head>
 <body>
 
@@ -814,7 +814,7 @@
   </div>
 
   <div class="stats" style="margin-bottom:18px">
-    <div class="stat-card" style="border-left-color:#6D28D9"><div class="stat-num" id="activityTotal" style="color:#6D28D9">—</div><div class="stat-label">Actividades encontradas</div></div>
+    <div class="stat-card" style="border-left-color:#6D28D9"><div class="stat-num" id="activityTotal" style="color:#6D28D9">—</div><div class="stat-label">Actividades cargadas</div></div>
     <div class="stat-card" style="border-left-color:#7C3AED"><div class="stat-num" id="activityGeneral" style="color:#6D28D9">—</div><div class="stat-label">General</div></div>
     <div class="stat-card green"><div class="stat-num" id="activityCobranza">—</div><div class="stat-label">Cobranza</div></div>
     <div class="stat-card" style="border-left-color:#2563EB"><div class="stat-num" id="activityProspeccion" style="color:#2563EB">—</div><div class="stat-label">Prospección</div></div>
@@ -4141,10 +4141,10 @@
     const recordType = activityCategory(record);
     const recordRole = normaliseActivityText(record.rol);
     const recordPlaza = normaliseActivityText(record.plaza);
-    const movementAt = Number.isFinite(record._activity_direct_capture_at) ? record._activity_direct_capture_at : recordType === 'PROSPECCION'
-      ? Number(record._expediente_ultimo_movimiento || record.actualizado_en || activityCreatedTimestamp(record) || 0)
-      : Number(activityCreatedTimestamp(record) || 0);
-    return movementAt >= criteria.start && movementAt <= criteria.end
+    // La misma unidad y fecha en tabla, gráficos y archivos: una actividad
+    // por su captura, nunca por la última actualización de su expediente.
+    const capturedAt = Number(activityCreatedTimestamp(record) || 0);
+    return capturedAt >= criteria.start && capturedAt <= criteria.end
       && (!criteria.type || recordType === criteria.type)
       && matchesSelectedRoles(recordRole, criteria.roles || (criteria.role ? [criteria.role] : []))
       && (!criteria.plaza || recordPlaza === criteria.plaza)
@@ -4509,7 +4509,10 @@
       const metadataStage = stages.find(stage => stage._display_root_path === rootPath && stage._display_root_identity);
       const directOwner = stages.find(stage => Number.isFinite(stage._activity_direct_capture_at) && stage._display_owner && stage._display_root_path === rootPath)?._display_owner;
       const identity = projection?._display_owner || (projection?._display_root_identity && ownerOf(projection._display_root_identity)) || (rootStage && ownerOf(rootStage)) || (metadataStage && ownerOf(metadataStage._display_root_identity)) || directOwner;
-      const record = projection || rootStage || latest;
+      const representative = projection || rootStage || latest;
+      // Una sola tarjeta puede representar varios IDs sin cambiar los objetos
+      // contados/exportados. Mostrar el estado más reciente sólo en esta vista.
+      const record = kind === 'prospect' ? activityCopyDisplayMetadata(representative, { ...representative, ...latest, id: representative.id, _activity_path: pathOf(representative) }) : representative;
       return { key: `${kind}:${rootPath}`, kind, record, relatedRecords, owner: identity || ownerOf(null), hasEvidence: stages.some(evidence) || projection?._display_has_evidence === true || evidence(metadataStage?._display_root_identity), root_id: rootPath.split('/').pop(), root_path: rootPath, latestMovementAt: Math.max(...stages.map(movement)), loadedCount: relatedRecords.length };
     }).sort((a, b) => b.latestMovementAt - a.latestMovementAt || a.key.localeCompare(b.key));
   }
@@ -5256,8 +5259,13 @@
   }
 
   function activityDirectConsolidateRecords(records) {
-    // Sólo objetos NUEVOS de tabla; no modificar cachés ni objetos legacy/CSV.
-    const local = records.map(activityAnalysisPreview);
+    // Nombre histórico: sólo anota autor/raíz de objetos NUEVOS. No consolidar
+    // IDs aquí: los contadores y gráficos deben conservar todos los pasos.
+    const local = records.map(record => {
+      const preview = activityAnalysisPreview(record);
+      Object.defineProperty(preview, '_activity_direct_capture_at', { value: Number(activityCreatedTimestamp(record) || 0), configurable: true, writable: true, enumerable: false });
+      return preview;
+    });
     const byPath = new Map(local.map(record => [activityRecordPath(record), record]));
     const parentPath = record => {
       const link = activityCategory(record) === 'PROSPECCION'
@@ -5288,17 +5296,7 @@
         ? { uid: String(identity.uid || identity.user_uid || ''), name: String(identity.nombre_usuario || ''), email: String(identity.correo_usuario || ''), role: String(identity.rol || ''), plaza: String(identity.plaza || record.plaza || '') }
         : { uid: '', name: '', email: '', role: '', plaza: String(record.plaza || '') } }, record);
     }
-    return consolidateActivityExportProspects(local).map(record => {
-      const related = record._display_related_records || [record];
-      const capture = Math.max(...related.map(item => Number(item._activity_direct_capture_at || 0)));
-      const projected = activityAnalysisPreview(record);
-      Object.defineProperty(projected, '_activity_direct_capture_at', { value: capture, configurable: true, writable: true, enumerable: false });
-      if (!record._display_root_identity && record._display_root_path) {
-        const pending = related.find(item => item._display_root_path === record._display_root_path && item._display_owner)?._display_owner;
-        if (pending) activityCopyDisplayMetadata({ _display_owner: pending }, projected);
-      }
-      return projected;
-    });
+    return local.sort((a, b) => Number(activityCreatedTimestamp(b) || 0) - Number(activityCreatedTimestamp(a) || 0) || activityRecordPath(a).localeCompare(activityRecordPath(b)));
   }
 
   async function loadActivityTextPage(session, previewBuilder = activityPreview, criteria = null) {
@@ -5405,7 +5403,9 @@
         estimatedBytes += result.estimatedBytes || 0;
       }
       active();
-      const records = consolidateActivityExportProspects(entry.records.map(activityAnalysisPreview));
+      // El índice ya deduplica por identidad; no convertir cinco actividades
+      // del mismo expediente en una sola barra o respuesta.
+      const records = entry.records.map(activityAnalysisPreview);
       // El análisis de conteos no necesita texto libre. Los gráficos de
       // respuestas sí: leer sólo las hojas que realmente consume ese botón.
       const fields = responseType === 'GENERAL' ? ['se_atiende_a', 'visitado_a', 'persona_atendida', 'motivo', 'comentarios']
@@ -6894,11 +6894,11 @@
     const color = category === 'GENERAL' ? '#6D28D9' : category === 'COBRANZA' ? '#15803D' : '#2563EB';
     const title = item.kind === 'prospect' ? record.nombre_prospecto || record.nombre_contacto || 'Prospecto' : record.nombre_contacto || record.nombre_prospecto || 'Actividad sin nombre';
     const related = item.relatedRecords?.length ? item.relatedRecords : [record];
-    const label = item.kind === 'payment' ? 'Bitácora de pago' : item.kind === 'prospect' ? 'Expediente de prospección' : activityCategoryLabel(category);
+    const label = item.kind === 'payment' ? 'Bitácora de pago' : item.kind === 'prospect' ? `Expediente de prospección · ${related.length} actividad(es)` : activityCategoryLabel(category);
     const stage = item.kind === 'prospect' ? prospectWorkflowLabel(record) : activityBoardMovementLabel(record);
     const photoButton = item.hasEvidence ? `<button type="button" class="btn-foto" title="Ver fotografías o evidencia disponible" onclick="${activityBoardAction('viewActivityBoardEvidence', item.key)}">🖼️ Foto</button>` : '';
     const deleteButton = activityCanManageAll() && item.kind !== 'payment' ? `<button type="button" class="activity-board-delete" onclick="${activityBoardAction('deleteActivity', record.id)}">Eliminar</button>` : '';
-    const movements = item.kind === 'payment' ? `<div class="activity-board-meta">${related.length} movimiento(s) cargado(s) de este flujo.</div>${activityBoardTimeline(related)}<p class="activity-board-note" style="margin-top:5px">Se muestran los movimientos que cumplen la consulta y están cargados. Abre el detalle para consultar los registros vinculados.</p>` : `<div class="activity-board-meta">${activityText(record.se_visita_a || '')}${record.numero_cliente ? ` · Distribuidora ${activityText(record.numero_cliente)}` : ''}</div>`;
+    const movements = item.kind === 'payment' || item.kind === 'prospect' ? `<div class="activity-board-meta">${item.kind === 'prospect' ? '1 expediente · ' : '1 flujo · '}${related.length} actividad(es) cargada(s).</div>${activityBoardTimeline(related)}<p class="activity-board-note" style="margin-top:5px">Cada actividad cuenta una vez y conserva su responsable. Esta tarjeta agrupa sólo los registros cargados que cumplen la consulta; el detalle del expediente puede incluir historia de otras fechas.</p>` : `<div class="activity-board-meta">${activityText(record.se_visita_a || '')}${record.numero_cliente ? ` · Distribuidora ${activityText(record.numero_cliente)}` : ''}</div>`;
     return `<details class="activity-board-card" data-board-key="${activityText(`card:${item.key}`)}" style="--activity-color:${color}"><summary><span class="activity-board-chevron" aria-hidden="true">›</span><div style="flex:1;min-width:0"><span class="activity-board-kind">${activityText(label)}</span><div class="activity-board-card-title">${activityText(title)}</div><div class="activity-board-meta">${activityText(stage)}<br>${activityText(activityBoardDateLabel(record))}</div></div>${item.hasEvidence ? '<span title="Tiene evidencia fotográfica" aria-label="Tiene evidencia">🖼️</span>' : ''}</summary><div class="activity-board-card-content">${movements}<div class="activity-board-actions"><button type="button" class="activity-board-detail" onclick="${activityBoardAction('viewActivityBoardDetail', item.key)}">Ver detalle${item.kind === 'payment' || item.kind === 'prospect' ? ' y bitácora' : ''}</button>${photoButton}<button type="button" onclick="${activityBoardAction('openActivityMap', record.id)}">📍 Ubicación</button>${deleteButton}</div>${item.kind === 'payment' && activityCanManageAll() ? `<details style="margin-top:10px"><summary style="font-size:11px;color:#64748B;cursor:pointer">Gestionar movimientos individuales</summary>${related.map(movement => `<div style="display:flex;gap:8px;align-items:center;margin-top:8px"><span class="activity-board-meta" style="flex:1">${activityText(activityBoardMovementLabel(movement))}</span><button type="button" class="activity-board-delete" onclick="${activityBoardAction('deleteActivity', movement.id)}">Eliminar</button></div>`).join('')}</details>` : ''}</div></details>`;
   }
 
@@ -7436,7 +7436,20 @@
       setActivityExportProgress(`Preparando ${activityCategoryLabel(criteria.type)}: ${results.length} de ${selected.length} registro(s)...`);
     }
     ensureActive();
-    return consolidateActivityExportProspects(results).filter(record => isInManagerActivityScope(record) && activityMatchesCriteria(record, criteria));
+    // Una actividad es una ruta canónica, no el expediente al que está enlazada.
+    // Conservar cada paso y su historia propios; sólo deduplicar la misma ruta.
+    const exportPathsById = new Map();
+    const recordsByPath = new Map();
+    results.forEach(record => {
+      const path = activityRecordPath(record);
+      if (exportPathsById.has(record.id) && exportPathsById.get(record.id) !== path) throw new Error('Cobertura histórica ambigua: ID duplicado en rutas distintas; no se descargó un archivo parcial.');
+      exportPathsById.set(record.id, path);
+      const normalized = activityCategory(record) === 'PROSPECCION'
+        ? { ...record, tipo: 'PROSPECCION', expediente_prospeccion_id: record.expediente_prospeccion_id || record.prospecto_raiz_id || record.seguimiento_de || record.id }
+        : record;
+      recordsByPath.set(path, normalized);
+    });
+    return Array.from(recordsByPath.values()).filter(record => isInManagerActivityScope(record) && activityMatchesCriteria(record, criteria));
   }
 
   async function downloadActivitiesLocalEvidence(selected, type, criteria, headers, rows, ensureActive) {
@@ -7444,7 +7457,7 @@
     if (!local || !window.XLSX) throw new Error('No se cargó el generador de Excel. Recarga el panel e intenta de nuevo.');
     if (!_activityLocalEvidenceAssets) {
       const sources = await Promise.all(['FredineroEvidencias.bas', 'INSTRUCCIONES.txt'].map(async name => {
-        const response = await fetch(`./excel-local/${name}?v=20261202`, { credentials: 'omit', redirect: 'error' });
+        const response = await fetch(`./excel-local/${name}?v=20261202-counts`, { credentials: 'omit', redirect: 'error' });
         if (!response.ok) throw new Error('No se pudo descargar el módulo o sus instrucciones.');
         return response.text();
       }));

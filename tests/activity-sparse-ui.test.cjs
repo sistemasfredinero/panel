@@ -78,7 +78,7 @@ test('análisis histórico independiente: render no llama ningún recolector/an�
   assert.match(board, /puede añadir menos de 50 coincidencias/);
 });
 
-test('análisis histórico independiente: raíz push antigua con movimiento en el rango: búsqueda acotada mantiene pendiente y análisis explícito la encuentra', async () => {
+test('análisis histórico independiente: una raíz capturada fuera del rango no entra por actualizarse dentro del periodo', async () => {
   const h = harness(); const rows = fixture(h, 1207);
   const oldTime = new Date('2026-10-01T10:00:00').getTime();
   const id = h.api.firebasePushIdBoundary(oldTime, '-');
@@ -90,7 +90,7 @@ test('análisis histórico independiente: raíz push antigua con movimiento en e
   assert.equal(h.api.page().lightEntry.complete, false);
   assert.match(h.node('activitiesTableContainer').innerHTML, /Verificación pendiente/);
   const all = await h.api.loadActivityAnalysisData();
-  assert.deepEqual(Array.from(all, item => item.id), [id]);
+  assert.deepEqual(Array.from(all, item => item.id), []);
   assert.equal(h.api.page().lightEntry.complete, true);
   assert.ok(h.maxInFlight() <= 6);
 });

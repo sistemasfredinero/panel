@@ -13,6 +13,21 @@ ajustadas sobre las celdas de la columna G. Son imágenes vinculadas a archivos
 locales, no el tipo moderno de imagen dentro de celda. No se incrustan las
 fotos originales, no se suben archivos ni se vuelve a consultar Firebase.
 
+UNIDAD DEL REPORTE Y BITACORA
+Registros y Evidencias conservan UNA actividad por ID: cinco IDs son cinco
+filas, aunque pertenezcan al mismo expediente. Un ID con cinco entradas en
+historial_expediente sigue siendo una actividad y tiene cinco movimientos en
+Bitacora. No se deduplican claves de historial entre actividades distintas.
+Bitacora usa sólo el historial disponible de cada actividad seleccionada:
+puede incluir movimientos de otras fechas y NO aumenta el contador de
+actividades ni consulta expedientes raíz u otros registros.
+Conserva ID, ruta de actividad, clave (o índice de arreglo) y JSON original.
+Para JSON largo, concatena «Detalle completo (JSON original)» por «Parte»
+ascendente, para el mismo ID y clave. «Total de partes» indica cuántos unir.
+Los límites de Excel se validan: Bitacora fragmenta JSON de más de 32767
+caracteres; demasiadas filas u otras celdas demasiado largas provocan un
+error explícito para reducir contenido/rango, nunca un recorte silencioso.
+
 1. DESCARGAR Y COLOCAR LOS ARCHIVOS
 ---------------------------------
 1) En el panel selecciona el rango de fechas y los demás filtros.

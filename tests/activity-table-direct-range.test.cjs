@@ -318,18 +318,23 @@ test('specialIDs, fichas incompletas y faltantes: aviso índice pendiente sin hi
   assert.match(h.api.page().statusText, /incompleta/);
 });
 
-test('PROS raíz capturada/seguimiento dentro rango no se omite por actualizado_en posterior; autor local real y captura no cambia canon/legacy', async () => {
+test('PROS conserva ambos IDs por captura, sin mezclar autores ni campos aunque la tarjeta sea una', async () => {
   const h = harness();
   const [root] = fixture(h, 1, { at: BASE, overrides: { tipo: 'PROSPECCION', nombre_prospecto: 'Cliente', es_expediente_prospeccion: true, uid: 'CREATOR', nombre_usuario: 'Creador', actualizado_en: BASE + 20 * 86400000 } });
   const [child] = fixture(h, 1, { at: BASE + 2000, overrides: { tipo: 'PROSPECCION', nombre_prospecto: 'Cliente', es_expediente_prospeccion: false, seguimiento_de: root.id, uid: 'FOLLOWER', nombre_usuario: 'Seguidor', actualizado_en: BASE + 30 * 86400000 } });
   const canonical = plain(h.store.gestor_activities);
   await h.window.searchActivities();
-  assert.equal(h.api.data().length, 1);
-  assert.equal(h.api.data()[0]._display_related_records.length, 2);
-  assert.equal(h.api.data()[0]._activity_direct_capture_at, BASE + 2000);
-  assert.equal(h.api.activityMatchesCriteria(h.api.data()[0], h.api.currentActivityFilterCriteria()), true);
-  assert.equal(h.api.activityMatchesCriteria({ ...h.api.data()[0] }, h.api.currentActivityFilterCriteria()), false, 'legacy sin metadato sigue último movimiento');
+  assert.equal(h.api.data().length, 2);
+  assert.deepEqual(dataIds(h).sort(), [root.id, child.id].sort());
+  assert.equal(h.api.data().find(record => record.id === root.id).uid, 'CREATOR');
+  assert.equal(h.api.data().find(record => record.id === child.id).uid, 'FOLLOWER');
+  for (const record of h.api.data()) {
+    assert.equal(h.api.activityMatchesCriteria(record, h.api.currentActivityFilterCriteria()), true);
+    assert.equal(h.api.activityMatchesCriteria({ ...record }, h.api.currentActivityFilterCriteria()), true, 'Captura también rige sin metadatos internos');
+  }
   const [item] = h.api.buildActivityDisplayItems(h.api.data());
+  assert.equal(h.api.buildActivityDisplayItems(h.api.data()).length, 1);
+  assert.equal(item.relatedRecords.length, 2);
   assert.equal(item.owner.uid, 'CREATOR'); assert.equal(item.owner.name, 'Creador');
   assert.ok(item.relatedRecords.some(r => r.uid === 'FOLLOWER'));
   assert.equal(Object.keys(h.api.data()[0]).includes('_activity_direct_capture_at'), false);
@@ -461,6 +466,44 @@ test('cambio de cuenta durante gráficos cancela y no publica resultados anterio
   let change = false;
   const h = harness({ beforeRead: () => { if (change) h.auth.currentUser = { uid: 'otra', email: 'otra@example.test' }; } });
   fixture(h, 180); await h.window.searchActivities(); change = true;
-  await assert.rejects(h.api.loadActivityRangeAnalysisData(), /sesión|consulta|filtros/);
+  await assert.rejects(h.api.loadActivityRangeAnalysisData(), /sesión|consulta/);
   assert.equal(h.api.analysis(), null);
+});
+
+test('600 IDs = 200 General + 200 Cobranza + 200 Prospección; tarjetas agrupan sin restar pasos', async () => {
+  const h = harness(); h.node('activityPlaza').value = 'CHIHUAHUA';
+  fixture(h, 24000, { at: BASE - 10 * 86400000 });
+  const rows = fixture(h, 600);
+  rows.forEach((row, index) => {
+    const type = index < 200 ? 'GENERAL' : index < 400 ? 'COBRANZA' : 'PROSPECCION';
+    const extra = { tipo: type, uid: `actor-${index % 5}`, nombre_usuario: `Persona ${index % 5}`, actualizado_en: BASE + 30 * 86400000 };
+    if (type === 'PROSPECCION') {
+      const rootIndex = 400 + Math.floor((index - 400) / 5) * 5;
+      Object.assign(extra, { nombre_prospecto: `Prospecto ${rootIndex}`, expediente_prospeccion_id: rows[rootIndex].id,
+        es_expediente_prospeccion: index === rootIndex, estado_expediente: 'PENDIENTE_VERIFICACION' });
+    }
+    Object.assign(row, extra);
+    Object.assign(h.store.gestor_activities[row.id], extra);
+    Object.assign(h.store.activity_summaries.plazas.CHIHUAHUA[row.id], extra);
+  });
+  await h.window.searchActivities();
+  assert.equal(h.api.data().length, 50, 'Buscar no descarga el resto del rango automáticamente');
+  const analysis = await h.api.loadActivityRangeAnalysisData();
+  assert.equal(analysis.length, 600);
+  const counts = Object.fromEntries(['GENERAL', 'COBRANZA', 'PROSPECCION'].map(type => [type, analysis.filter(record => h.api.activityCategory(record) === type).length]));
+  assert.deepEqual(counts, { GENERAL: 200, COBRANZA: 200, PROSPECCION: 200 });
+  assert.equal(Object.values(counts).reduce((sum, count) => sum + count, 0), 600);
+  assert.equal(new Set(analysis.map(record => record.id)).size, 600);
+  assert.equal(h.api.data().length, 50, 'La acción de gráficos no altera las páginas de la tabla');
+  const queries = indexReads(h);
+  await drain(h);
+  assert.equal(indexReads(h), queries, 'Cargar páginas reutiliza las fichas del análisis ya consultado');
+  assert.deepEqual(dataIds(h).sort(), rows.map(record => record.id).sort());
+  const items = h.api.buildActivityDisplayItems(h.api.data());
+  assert.equal(items.length, 440);
+  const prospects = items.filter(item => item.kind === 'prospect');
+  assert.equal(prospects.length, 40);
+  assert.ok(prospects.every(item => item.relatedRecords.length === 5 && new Set(item.relatedRecords.map(record => record.uid)).size === 5));
+  assert.equal(canonicalReads(h), 0); assert.equal(authorReads(h), 0); assert.equal(h.restReads.length, 0);
+  assert.equal(indexReads(h), 12); assert.deepEqual(h.forbidden, []);
 });

@@ -7,7 +7,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const TYPES = ['GENERAL', 'COBRANZA', 'PROSPECCION'];
+  const MAX_ROWS = 1048576, MAX_COLUMNS = 16384, MAX_CELL_TEXT = 32767;
   const evidenceHeaders = ['ID de actividad', 'Plaza', 'Nombre de usuario', 'Tipo', 'Gestión', 'Fecha', 'Evidencia fotográfica', 'Estado de evidencia'];
+  const historyHeaders = ['ID de actividad', 'Ruta de actividad', 'Clave del movimiento', 'Detalle completo (JSON original)', 'Parte', 'Total de partes'];
   function validId(value) {
     const id = String(value || '');
     if (!/^[A-Za-z0-9_-]{1,160}$/.test(id)) throw new Error('ID de evidencia inválido; no se generaron vínculos ambiguos.');
@@ -38,9 +40,18 @@
     if (typeof value === 'boolean') return value ? 'Sí' : 'No';
     return String(value);
   }
-  function textSheet(XLSX, matrix) {
+  function textSheet(XLSX, matrix, name) {
+    if (matrix.length > MAX_ROWS) throw new Error('La hoja ' + name + ' supera el límite de 1048576 filas de Excel. Reduce el rango; no se generó un reporte parcial.');
     // Todas las entradas son texto explícito; nunca convertir comentarios en fórmulas.
-    const sheet = XLSX.utils.aoa_to_sheet(matrix.map(row => row.map(asText)));
+    const values = matrix.map((row, r) => {
+      if (row.length > MAX_COLUMNS) throw new Error('La hoja ' + name + ' supera el límite de 16384 columnas de Excel. Reduce el reporte.');
+      return row.map((value, c) => {
+        const text = asText(value);
+        if (text.length > MAX_CELL_TEXT) throw new Error('La hoja ' + name + ', fila ' + (r + 1) + ', columna ' + (c + 1) + ' supera 32767 caracteres por celda de Excel. Reduce el contenido o el rango; no se truncó ni generó un reporte parcial.');
+        return text;
+      });
+    });
+    const sheet = XLSX.utils.aoa_to_sheet(values);
     for (const address of Object.keys(sheet)) {
       if (address[0] === '!') continue;
       sheet[address].t = 's';
@@ -49,11 +60,51 @@
     }
     return sheet;
   }
+  function historyRows(records) {
+    const capacityError = () => new Error('Bitacora supera el límite de 1048576 filas de Excel (incluido el encabezado y los fragmentos JSON). Reduce el rango; no se truncó ni generó un reporte parcial.');
+    let minimumRows = 1;
+    const sources = records.map(record => {
+      const history = record.historial_expediente;
+      // No se consultan expedientes raíz, cachés, fotos ni registros fuera de records.
+      // Claves e índices originales, incluidos valores simples, nulos y arreglos anidados.
+      const keys = history === undefined || history === null ? [] : typeof history === 'object' ? Object.keys(history) : [''];
+      minimumRows += keys.length;
+      if (minimumRows > MAX_ROWS) throw capacityError();
+      return { record, history, keys };
+    });
+    const rows = [historyHeaders];
+    sources.forEach(({ record, history, keys }) => {
+      keys.forEach(key => {
+        let json;
+        try {
+          const value = typeof history === 'object' ? history[key] : history;
+          json = JSON.stringify(value, (field, item) => {
+            if (['undefined', 'function', 'symbol', 'bigint'].includes(typeof item) || (typeof item === 'number' && !Number.isFinite(item))) throw new Error('valor no representable en JSON');
+            return item;
+          });
+          if (json === undefined) throw new Error('valor no representable en JSON');
+        } catch (error) {
+          throw new Error('No se pudo conservar el JSON original de Bitacora para la actividad ' + record.id + ', movimiento ' + key + '. No se generó un reporte parcial.');
+        }
+        const parts = [];
+        for (let start = 0; start < json.length;) {
+          let end = Math.min(start + MAX_CELL_TEXT, json.length);
+          // No separar un par sustituto UTF-16 (p. ej. emoji) entre dos celdas.
+          if (end < json.length && /[\uD800-\uDBFF]/.test(json[end - 1]) && /[\uDC00-\uDFFF]/.test(json[end])) end--;
+          parts.push(json.slice(start, end));
+          start = end;
+        }
+        if (rows.length + parts.length > MAX_ROWS) throw capacityError();
+        parts.forEach((part, index) => rows.push([record.id, record._activity_path || 'gestor_activities/' + record.id, key, part, String(index + 1), String(parts.length)]));
+      });
+    });
+    return rows;
+  }
   function buildWorkbook(XLSX, options) {
     const { headers, rows, records, type, criteria = {} } = options;
     if (!XLSX || !XLSX.utils || !TYPES.includes(type)) throw new Error('No se pudo preparar el libro local.');
     if (!Array.isArray(headers) || !Array.isArray(rows) || !Array.isArray(records) || rows.length !== records.length) throw new Error('El reporte y su evidencia no coinciden.');
-    if (rows.length > 1048575 || headers.length > 16384) throw new Error('El reporte supera la capacidad de una hoja de Excel. Reduce el rango.');
+    if (rows.length >= MAX_ROWS || headers.length > MAX_COLUMNS) throw new Error('El reporte supera la capacidad de una hoja de Excel. Reduce el rango.');
     const ids = new Set();
     const windowsIds = new Set();
     records.forEach(record => {
@@ -63,8 +114,9 @@
       ids.add(id);
       windowsIds.add(id.toLowerCase());
     });
+    const movements = historyRows(records);
     const book = XLSX.utils.book_new();
-    const main = textSheet(XLSX, [headers, ...rows]);
+    const main = textSheet(XLSX, [headers, ...rows], 'Registros');
     main['!autofilter'] = { ref: main['!ref'] };
     main['!cols'] = headers.map((label, index) => ({ wch: index === 0 ? 26 : Math.min(45, Math.max(18, String(label).length + 3)) }));
     XLSX.utils.book_append_sheet(book, main, 'Registros');
@@ -75,7 +127,7 @@
         'Fotos locales: evidencia~' + record.id + '~',
         record.tiene_evidencia === true || record.has_evidence === true ? 'Pendiente de cargar fotos locales' : 'Sin evidencia indicada; se verificará la carpeta local'];
     });
-    const evidence = textSheet(XLSX, [evidenceHeaders, ...evidenceRows]);
+    const evidence = textSheet(XLSX, [evidenceHeaders, ...evidenceRows], 'Evidencias');
     evidence['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 35 }, { wch: 18 }, { wch: 28 }, { wch: 25 }, { wch: 75 }, { wch: 48 }];
     evidence['!autofilter'] = { ref: evidence['!ref'] };
     XLSX.utils.book_append_sheet(book, evidence, 'Evidencias');
@@ -92,10 +144,18 @@
       ['No habilites todas las macros ni el acceso programático al proyecto VBA.'],
       ['Con el modo Excel local marcado, Fotos Actividades descarga sólo los IDs del último reporte exportado con los filtros actuales.'],
       ['Las fotos faltantes se reportan, no se inventan. Reutiliza las fotos locales sin descargarlas de nuevo.'],
-      ['La primera importación del módulo requiere Excel de escritorio; el navegador no compila VBA.']
-    ]);
+      ['La primera importación del módulo requiere Excel de escritorio; el navegador no compila VBA.'],
+      ['Unidad: una actividad por ID en Registros y Evidencias. Bitacora conserva los movimientos del historial de cada actividad seleccionada; no aumenta el contador de actividades.'],
+      ['El historial disponible de las actividades seleccionadas puede incluir movimientos de otras fechas; no se filtra ni se consultan expedientes fuera de la selección.'],
+      ['JSON largo en Bitacora: concatena Detalle completo (JSON original) por Parte, para el mismo ID de actividad y Clave del movimiento, antes de leer el JSON. Total de partes indica los fragmentos.'],
+      ['Los límites de Excel se validan: Bitacora fragmenta JSON de más de 32767 caracteres; otras celdas demasiado largas o demasiadas filas provocan un error explícito, nunca recortes silenciosos.']
+    ], 'Instrucciones');
     instructions['!cols'] = [{ wch: 115 }, { wch: 16 }, { wch: 16 }, { wch: 18 }];
     XLSX.utils.book_append_sheet(book, instructions, 'Instrucciones');
+    const history = textSheet(XLSX, movements, 'Bitacora');
+    history['!cols'] = [{ wch: 28 }, { wch: 55 }, { wch: 30 }, { wch: 100 }, { wch: 10 }, { wch: 16 }];
+    history['!autofilter'] = { ref: history['!ref'] };
+    XLSX.utils.book_append_sheet(book, history, 'Bitacora');
     book.Props = { Title: 'Fredinero · ' + type + ' · Evidencias locales', Author: 'Fredinero', Subject: 'Libro sin fotos incrustadas ni conexiones externas' };
     return book;
   }

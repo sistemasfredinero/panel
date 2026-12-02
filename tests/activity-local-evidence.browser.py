@@ -82,7 +82,9 @@ async function loadActivityExportRecords(criteria,ensureActive){
  await new Promise(resolve=>setTimeout(resolve,40));ensureActive();
  return Array.from({length:123},(_,index)=>activityExportTextRecord({id:'synthetic_'+index+'_ABC123',tipo:criteria.type,
   created_at:Date.parse('2026-11-03T10:00:00Z'),plaza:'PLAZA SINTETICA',nombre_usuario:index===0?'=HYPERLINK("https://example.invalid")':'Persona sintética '+index,
-  comentarios:'Texto, completo\ny segunda línea',tiene_evidencia:index<3,foto_base64:'NO_INCRUSTAR_FOTO_384729'}));
+  comentarios:'Texto, completo\ny segunda línea',tiene_evidencia:index<3,foto_base64:'NO_INCRUSTAR_FOTO_384729',
+  prospecto_raiz_id:'EXPEDIENTE_COMPARTIDO_NO_CONSOLIDAR',
+  historial_expediente:{misma_clave:{fecha:'1999-01-01',texto:'Original '+index},texto:'=SIN_FORMULA',numero:0,nulo:null,arreglo:[{campo_original:true},false]}}));
 }
 ''' + '\n\n'.join(function(name) for name in FUNCTIONS) + '\n' + action('exportActivitiesCsv') + '\n' + action('downloadFotosActividades')
 
@@ -103,7 +105,7 @@ def workbook_from_zip(data, expected_type):
             if name.endswith('.rels'):
                 assert b'TargetMode="External"' not in payload
     book = load_workbook(io.BytesIO(xlsx_bytes), read_only=True, data_only=False)
-    assert book.sheetnames == ['Registros', 'Evidencias', 'Instrucciones']
+    assert book.sheetnames == ['Registros', 'Evidencias', 'Instrucciones', 'Bitacora']
     records = list(book['Registros'].values)
     evidence = list(book['Evidencias'].values)
     assert len(records) == len(evidence) == 124
@@ -111,6 +113,20 @@ def workbook_from_zip(data, expected_type):
     assert evidence[-1][0] == 'synthetic_122_ABC123'
     assert all(row[3] == expected_type for row in evidence[1:])
     assert evidence[1][2].startswith('=HYPERLINK')
+    movements = list(book['Bitacora'].values)
+    assert movements[0] == ('ID de actividad', 'Ruta de actividad', 'Clave del movimiento', 'Detalle completo (JSON original)', 'Parte', 'Total de partes')
+    assert len(movements) == 616, '123 actividades con cinco movimientos cada una; nunca 615 actividades ni una sola por expediente'
+    expected_keys = ['misma_clave', 'texto', 'numero', 'nulo', 'arreglo']
+    for index in range(123):
+        per_id = movements[1 + index * 5:1 + (index + 1) * 5]
+        activity_id = f'synthetic_{index}_ABC123'
+        assert all(row[0] == activity_id and row[1] == 'gestor_activities/' + activity_id for row in per_id)
+        assert [row[2] for row in per_id] == expected_keys
+        assert [json.loads(row[3]) for row in per_id] == [
+            {'fecha': '1999-01-01', 'texto': 'Original ' + str(index)}, '=SIN_FORMULA', 0, None, [{'campo_original': True}, False]]
+        assert all(row[4:] == ('1', '1') for row in per_id)
+    notes = ' '.join(str(row[0] or '') for row in book['Instrucciones'].values)
+    assert 'una actividad por ID' in notes and 'movimientos de otras fechas' in notes
     for sheet in book:
         for row in sheet:
             assert all(cell.data_type != 'f' for cell in row)
@@ -139,6 +155,24 @@ with sync_playwright() as p:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('download', lambda download: downloads.append(download.suggested_filename))
     assert not page.locator('#activityExportLocalEvidence').is_checked()
+    # Verificación independiente del JSON largo: Chromium escribe XLSX y openpyxl lo lee.
+    large_text = 'x' * 32756 + '\U0001F680' * 20000 + '\n=NO_EJECUTAR'
+    long_json_b64 = page.evaluate('''text => {
+      const record={id:'actividad_historial_largo',historial_expediente:{original:{texto:text,desconocido:[false,0,null]},simple:'=FORMULA',numero:0,nulo:null,arreglo:[{original:true}]}};
+      const book=FredineroLocalEvidence.buildWorkbook(XLSX,{headers:['ID de actividad'],rows:[[record.id]],records:[record],type:'GENERAL'});
+      return XLSX.write(book,{type:'base64',bookType:'xlsx',compression:true});
+    }''', large_text)
+    fragment_book = load_workbook(io.BytesIO(base64.b64decode(long_json_b64)), read_only=True, data_only=False)
+    assert fragment_book.sheetnames == ['Registros', 'Evidencias', 'Instrucciones', 'Bitacora']
+    assert len(list(fragment_book['Registros'].values)) == len(list(fragment_book['Evidencias'].values)) == 2
+    fragment_rows = list(fragment_book['Bitacora'].values)[1:]
+    parts = [row for row in fragment_rows if row[2] == 'original']
+    assert len(parts) >= 3 and len(fragment_rows) == len(parts) + 4
+    assert [row[4] for row in parts] == [str(i + 1) for i in range(len(parts))]
+    assert all(row[5] == str(len(parts)) and len(row[3].encode('utf-16-le')) // 2 <= 32767 for row in parts)
+    assert json.loads(''.join(row[3] for row in parts)) == {'texto': large_text, 'desconocido': [False, 0, None]}
+    assert all(cell.data_type != 'f' for sheet in fragment_book for row in sheet for cell in row)
+    fragment_book.close()
     page.locator('#activityExportLocalEvidence').check()
     # En modo local no se descargan fotos sin una exportación previa que defina los IDs.
     page.evaluate('window.downloadFotosActividades()')
@@ -221,6 +255,6 @@ with sync_playwright() as p:
     page.locator('#activityExportLocalEvidence').scroll_into_view_if_needed()
     page.screenshot(path=str(OUT / 'opcion-excel-local-mobile.png'))
     context.close();browser.close()
-    print(json.dumps({'exports':results,'photo_zip_images':4,'photo_leaf_reads':3,'skipped_without_evidence':120,'assets_loaded_once':2,
+    print(json.dumps({'exports':results,'movements_per_export':615,'long_json_fragments':len(parts),'photo_zip_images':4,'photo_leaf_reads':3,'skipped_without_evidence':120,'assets_loaded_once':2,
         'network':'namespace sin red + Playwright offline y route.abort','data':'sintética; sin Firebase real',
         'limitations':'No ejecuta Excel/VBA nativo; sólo genera y verifica XLSX y ZIP reales'},ensure_ascii=False,indent=2))

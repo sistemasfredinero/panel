@@ -85,7 +85,7 @@ function zipEntries(bytes) {
     .map(item => ({ name: item.name, bytes: Buffer.from(item.entry.content) }));
 }
 function assertSafeWorkbook(book) {
-  assert.deepEqual(Array.from(book.SheetNames), ['Registros', 'Evidencias', 'Instrucciones']);
+  assert.deepEqual(Array.from(book.SheetNames), ['Registros', 'Evidencias', 'Instrucciones', 'Bitacora']);
   for (const name of book.SheetNames) {
     for (const [address, cell] of Object.entries(book.Sheets[name])) {
       if (address.startsWith('!')) continue;
@@ -370,4 +370,206 @@ test('VBA REAL: módulo revisable ASCII, ID exacto con ~, vínculos sin incrusta
   assert.equal([...source.matchAll(/name = Dir\$\(JoinPath/g)].length, 1);
   assert.match(source, /Application\.EnableEvents = oldEvents/);
   assert.match(source, /Application\.ScreenUpdating = oldScreen/);
+});
+
+const HISTORY_HEADERS = ['ID de actividad', 'Ruta de actividad', 'Clave del movimiento', 'Detalle completo (JSON original)', 'Parte', 'Total de partes'];
+function selected(options, count) {
+  options.records = options.records.slice(0, count);
+  options.rows = options.rows.slice(0, count);
+  return options;
+}
+function historyRoundtrip(h, options) {
+  const book = assertSafeWorkbook(h.api.buildWorkbook(XLSX, freeze(options)));
+  const bytes = workbookBytes(book);
+  assertSafeOOXML(bytes);
+  const reread = assertSafeWorkbook(XLSX.read(bytes, { type: 'buffer', cellFormula: true }));
+  assert.deepEqual(textRows(reread.Sheets.Registros), [options.headers, ...options.rows]);
+  assert.deepEqual(textRows(reread.Sheets.Evidencias), textRows(book.Sheets.Evidencias));
+  assert.deepEqual(textRows(reread.Sheets.Bitacora), textRows(book.Sheets.Bitacora));
+  assertNoIO(h);
+  return reread;
+}
+
+test('Bitacora: 1 ID con 5 movimientos sigue siendo 1 actividad; conserva JSON y claves originales en XLSX real', () => {
+  const h = harness(), options = selected(fixture('PROSPECCION'), 1);
+  options.records[0]._activity_path = 'gestor_activities/PLAZA_HISTORICA/' + options.records[0].id;
+  const history = {
+    inicio: { fecha: '2020-01-01', comentarios: 'Movimiento fuera del rango seleccionado', original: { sin_asumir: true } },
+    avance: { arbitrario: ['A', { intacto: 7 }, false, null] },
+    texto: FORMULA,
+    numero: 0,
+    vacio: null,
+  };
+  options.records[0].historial_expediente = history;
+  const before = JSON.stringify(options);
+  const book = historyRoundtrip(h, options), bitacora = textRows(book.Sheets.Bitacora);
+  assert.deepEqual(bitacora[0], HISTORY_HEADERS);
+  assert.equal(textRows(book.Sheets.Registros).length, 2);
+  assert.equal(textRows(book.Sheets.Evidencias).length, 2);
+  assert.equal(bitacora.length, 6);
+  bitacora.slice(1).forEach((row, i) => {
+    const [key, original] = Object.entries(history)[i];
+    assert.deepEqual(row, [options.records[0].id, options.records[0]._activity_path, key, JSON.stringify(original), '1', '1']);
+    assert.deepEqual(JSON.parse(row[3]), original);
+  });
+  assert.equal(JSON.stringify(options), before, 'Historial, registros y filas no se modifican');
+  const instructions = textRows(book.Sheets.Instrucciones).flat().join(' ');
+  assert.match(instructions, /una actividad por ID/);
+  assert.match(instructions, /movimientos de otras fechas/);
+  assert.match(instructions, /no aumenta el contador/);
+});
+
+test('Bitacora: 5 IDs del mismo expediente son 5 registros/evidencias y conservan los 5 movimientos de CADA ID sin deduplicar historyKey', () => {
+  const h = harness(), options = selected(fixture('PROSPECCION'), 5);
+  const sharedHistory = Object.fromEntries(Array.from({ length: 5 }, (_, i) => ['misma_clave_' + i, { original: i, fecha: '1999-01-01' }]));
+  options.records.forEach(record => {
+    record.prospecto_raiz_id = 'EXPEDIENTE_COMPARTIDO';
+    record.historial_expediente = sharedHistory;
+  });
+  const book = historyRoundtrip(h, options), movements = textRows(book.Sheets.Bitacora).slice(1);
+  assert.equal(textRows(book.Sheets.Registros).length, 6);
+  assert.equal(textRows(book.Sheets.Evidencias).length, 6);
+  assert.equal(movements.length, 25);
+  options.records.forEach(record => {
+    const perId = movements.filter(row => row[0] === record.id);
+    assert.equal(perId.length, 5);
+    assert.deepEqual(perId.map(row => row[2]), Object.keys(sharedHistory));
+    perId.forEach(row => {
+      assert.equal(row[1], 'gestor_activities/' + record.id);
+      assert.deepEqual(JSON.parse(row[3]), sharedHistory[row[2]]);
+    });
+  });
+});
+
+test('Bitacora: arreglos, valores simples, null, objetos anidados y campos desconocidos se conservan sin fabricar movimientos', () => {
+  const h = harness(), options = selected(fixture(), 5);
+  const array = [{ sin_fecha: 'completo' }, 'texto', false, 0, null, [{ desconocido: ['x', null] }]];
+  options.records[0].historial_expediente = array;
+  options.records[1].historial_expediente = { arr: [1, 'dos', false], objeto_vacio: {}, array_vacio: [] };
+  options.records[2].historial_expediente = '=VALOR_SIMPLE_DEL_HISTORIAL';
+  options.records[3].historial_expediente = [];
+  // El quinto ID carece de historial: no se inventa una entrada vacía.
+  const book = historyRoundtrip(h, options), movements = textRows(book.Sheets.Bitacora).slice(1);
+  assert.equal(movements.length, 10);
+  array.forEach((value, i) => {
+    const row = movements[i];
+    assert.equal(row[2], String(i));
+    assert.deepEqual(JSON.parse(row[3]), value);
+  });
+  assert.deepEqual(movements.slice(6, 9).map(row => JSON.parse(row[3])), [[1, 'dos', false], {}, []]);
+  assert.deepEqual(movements[9], [options.records[2].id, 'gestor_activities/' + options.records[2].id, '', JSON.stringify(options.records[2].historial_expediente), '1', '1']);
+  assert.equal(movements.some(row => row[0] === options.records[3].id || row[0] === options.records[4].id), false);
+});
+
+test('Bitacora: IDs, rutas y claves formula-like son texto literal sin fórmulas ni enlaces tras escribir y leer XLSX', () => {
+  const h = harness(), options = selected(fixture(), 1);
+  options.records[0]._activity_path = FORMULA;
+  options.records[0].historial_expediente = { [FORMULA]: { texto: FORMULA, extra: '\n<&> Ñ 李' }, '+SUM(1,1)': '-1+2' };
+  const book = historyRoundtrip(h, options), rows = textRows(book.Sheets.Bitacora);
+  assert.equal(rows[1][1], FORMULA);
+  assert.equal(rows[1][2], FORMULA);
+  assert.equal(rows[2][2], '+SUM(1,1)');
+  assert.deepEqual(JSON.parse(rows[1][3]), options.records[0].historial_expediente[FORMULA]);
+});
+
+test('Bitacora: JSON >32767 caracteres se fragmenta y se reconstruye íntegro en XLSX real sin separar pares Unicode', () => {
+  const h = harness(), options = selected(fixture(), 1);
+  // El primer emoji comienza justo en el límite del primer fragmento.
+  const movement = { texto: 'x'.repeat(32756) + '\u{1F680}'.repeat(20000) + '\n' + FORMULA, extras: [null, false, 0] };
+  options.records[0].historial_expediente = { clave_larga: movement };
+  const book = historyRoundtrip(h, options), rows = textRows(book.Sheets.Bitacora).slice(1);
+  assert.ok(rows.length >= 3);
+  const json = rows.map(row => row[3]).join('');
+  assert.equal(json, JSON.stringify(movement));
+  assert.deepEqual(JSON.parse(json), movement);
+  rows.forEach((row, i) => {
+    assert.ok(row[3].length <= 32767);
+    assert.equal(row[4], String(i + 1));
+    assert.equal(row[5], String(rows.length));
+    assert.equal(row[2], 'clave_larga');
+    assert.doesNotMatch(row[3], /^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+  });
+  assert.equal(textRows(book.Sheets.Registros).length, 2, 'Los fragmentos no crean actividades');
+  assert.equal(textRows(book.Sheets.Evidencias).length, 2);
+});
+
+test('Bitacora: un JSON de exactamente 32767 caracteres cabe en una celda y un carácter más se divide', () => {
+  const h = harness(), options = selected(fixture(), 1);
+  options.records[0].historial_expediente = { limite: 'a'.repeat(32765), excede: 'b'.repeat(32766) };
+  const rows = textRows(historyRoundtrip(h, options).Sheets.Bitacora).slice(1);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0][3].length, 32767);
+  assert.equal(rows[0][5], '1');
+  assert.deepEqual(rows.slice(1).map(row => row[5]), ['2', '2']);
+  assert.equal(rows.slice(1).map(row => row[3]).join(''), JSON.stringify(options.records[0].historial_expediente.excede));
+});
+
+test('Bitacora: rechaza JSON no representable o circular de forma clara, sin pérdida silenciosa', () => {
+  const h = harness();
+  const circular = {}; circular.self = circular;
+  for (const original of [undefined, () => {}, Symbol('s'), 3n, NaN, Infinity, { dato: undefined }, circular]) {
+    const options = selected(fixture(), 1);
+    options.records[0].historial_expediente = { movimiento: original };
+    assert.throws(() => h.api.buildWorkbook(XLSX, options), /JSON original de Bitacora.*No se generó un reporte parcial/);
+  }
+  assertNoIO(h);
+});
+
+test('límites Excel: Bitacora aborta antes de construir hojas cuando los movimientos exceden 1048575 filas útiles', () => {
+  const h = harness(), options = fixture();
+  // Se cuentan movimientos por ID, incluso si el mismo objeto aparece en seis actividades.
+  const history = new Array(180000).fill(false);
+  options.records.forEach(record => { record.historial_expediente = history; });
+  const noSheets = { utils: { book_new() { throw new Error('No debe crear un libro parcial'); } } };
+  assert.throws(() => h.api.buildWorkbook(noSheets, options), /Bitacora supera el límite de 1048576 filas/);
+  assertNoIO(h);
+});
+
+test('límites Excel: textos demasiado largos fuera del JSON fragmentable dan error explícito y no se truncan', () => {
+  const h = harness();
+  for (const mutate of [
+    options => { options.rows[0][6] = 'x'.repeat(32768); },
+    options => { options.headers[0] = 'x'.repeat(32768); },
+    options => { options.records[0]._activity_path = 'x'.repeat(32768); options.records[0].historial_expediente = { k: 'v' }; },
+    options => { options.records[0].historial_expediente = { ['x'.repeat(32768)]: 'v' }; },
+  ]) {
+    const options = selected(fixture(), 1); mutate(options);
+    assert.throws(() => h.api.buildWorkbook(XLSX, freeze(options)), /32767 caracteres.*no se truncó/i);
+  }
+  const columns = selected(fixture(), 1); columns.rows[0] = new Array(16385).fill('');
+  assert.throws(() => h.api.buildWorkbook(XLSX, columns), /16384 columnas/);
+  assertNoIO(h);
+});
+
+test('createPackage: el ZIP real también conserva todos los movimientos en Bitacora sin cambiar Evidencias', async t => {
+  const JSZip = await JSZipPromise;
+  if (!JSZip) return t.skip('JSZip local no disponible; no se usa red');
+  const h = harness(), options = selected(fixture('PROSPECCION'), 1);
+  options.records[0].historial_expediente = { a: 'primero', b: [false, 0, null], c: { original: 'sin campos inferidos' }, d: -1, e: null };
+  const result = await h.api.createPackage({ ...freeze(options), XLSX, JSZip, basSource: BAS, instructionsSource: INSTRUCTIONS });
+  const entries = zipEntries(Buffer.from(await result.blob.arrayBuffer()));
+  assert.equal(entries.length, 3);
+  const xlsx = entries.find(entry => entry.name.endsWith('.xlsx'));
+  assertSafeOOXML(xlsx.bytes);
+  const book = assertSafeWorkbook(XLSX.read(xlsx.bytes, { type: 'buffer', cellFormula: true }));
+  assert.equal(textRows(book.Sheets.Bitacora).length, 6);
+  assert.equal(textRows(book.Sheets.Registros).length, 2);
+  assert.equal(textRows(book.Sheets.Evidencias).length, 2);
+  assert.deepEqual(textRows(book.Sheets.Evidencias)[0], EVIDENCE_HEADERS);
+  assertNoIO(h);
+});
+
+test('Bitacora: siempre existe aunque no haya historial; false y cero disponibles no se descartan por falsy', () => {
+  const h = harness(), options = selected(fixture(), 3);
+  options.records[0].historial_expediente = {};
+  options.records[1].historial_expediente = [];
+  options.records[2].historial_expediente = null;
+  const book = historyRoundtrip(h, options);
+  assert.deepEqual(textRows(book.Sheets.Bitacora), [HISTORY_HEADERS]);
+  const simple = selected(fixture(), 2);
+  simple.records[0].historial_expediente = false;
+  simple.records[1].historial_expediente = 0;
+  const movements = textRows(historyRoundtrip(h, simple).Sheets.Bitacora).slice(1);
+  assert.equal(movements.length, 2);
+  assert.deepEqual(movements.map(row => JSON.parse(row[3])), [false, 0]);
 });

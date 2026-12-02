@@ -24,11 +24,11 @@ const FUNCTION_NAMES = [
   'activityAnalysisPreview', 'activityRecordPath', 'loadFullActivityRecord',
   'loadActivityTextPage', 'loadActivityUserDirectory', 'resolveActivitySearchSource',
   'activityCanManageAll', 'activityIsManagerScope', 'activityIsAdministrative', 'activityCanExport',
-  'isInManagerActivityScope', 'prospectSectionPlazas', 'consolidateProspectFiles',
+  'isInManagerActivityScope', 'prospectSectionPlazas',
   'activityExportValue', 'activityExportContextKey', 'setActivityExportProgress',
   'setActivityExportBusy', 'activityExportTextRecord', 'activityExportCsvQ',
   'loadActivityExportRecords', 'downloadActivitiesCsv', 'csvQ', 'formatRecordDateTime',
-  'consolidateActivityExportProspects', 'validateActivityExportProfile',
+  'validateActivityExportProfile',
   'activityQueryContextKey', 'invalidateActivityQueryCache', 'activityEnsureQueryContext',
   'activityBoundedRead', 'activityReadShallowKeys', 'activityCachedKeys',
 ];
@@ -547,28 +547,32 @@ test('Soporte en plaza ADMINISTRATIVO conserva exportación global aunque su rol
 });
 
 for (const indexed of [false, true]) {
-  test(`PROSPECCION consolidada raíz+hijo: path canónico raíz correcto, historia/campos hijo íntegros y ${indexed ? 'dos lecturas individuales' : 'directText sin relectura'}`, async () => {
+  test(`PROSPECCION raíz+hijo: dos IDs/rutas, autores, fechas, historias y campos propios sin consolidar; ${indexed ? 'dos lecturas individuales' : 'directText sin relectura'}`, async () => {
     const h = harness();
     const source = indexed ? 'activity_summaries/plazas/CHIHUAHUA' : 'gestor_activities';
     if (indexed) h.node('activityPlaza').value = 'CHIHUAHUA';
     const root = record(h, 0, 'PROSPECCION', { es_expediente_prospeccion: true, estado_expediente: 'PENDIENTE_ONBOARDING', actualizado_en: BASE + 100, campo_solo_raiz: 'CANONICO RAIZ', observaciones: 'Observación antigua', historial_expediente: { inicio: { fecha: BASE, texto: 'Historial raíz completo' }, compartida: { fecha: BASE, texto: 'Antigua' } } });
-    const child = record(h, 10, 'PROSPECCION', { expediente_prospeccion_id: root.id, prospecto_raiz_id: root.id, seguimiento_de: root.id, actualizado_en: BASE + 200, campo_solo_canonico: 'CANONICO HIJO CONSERVADO', campo_solo_hijo: 'Seguimiento íntegro', observaciones: 'Observación más reciente del hijo', historial_expediente: { seguimiento: { fecha: BASE + 200 }, compartida: { fecha: BASE + 200, texto: 'Última gana' } } });
+    const child = record(h, 10, 'PROSPECCION', { uid: 'child-author', user_uid: 'child-author', nombre_usuario: 'Autor del seguimiento', correo_usuario: 'seguimiento@example.test', expediente_prospeccion_id: root.id, prospecto_raiz_id: root.id, seguimiento_de: root.id, actualizado_en: BASE + 200, campo_solo_canonico: 'CANONICO HIJO CONSERVADO', campo_solo_hijo: 'Seguimiento íntegro', observaciones: 'Observación más reciente del hijo', historial_expediente: { seguimiento: { fecha: BASE + 200 }, compartida: { fecha: BASE + 200, texto: 'Última gana' } } });
     install(h, [root, child], source);
     await h.node('activityExportPROSPECCION').click();
-    const csv = await csvDownload(h, 'PROSPECCION', 1);
-    assert.equal(csv.cell(0, 'ID de actividad'), root.id);
-    assert.equal(csv.cell(0, 'ID de prospecto raíz'), root.id);
-    assert.equal(csv.cell(0, '_activity_path'), `gestor_activities/${root.id}`);
-    assert.equal(csv.cell(0, 'campo_solo_raiz'), 'CANONICO RAIZ');
-    assert.equal(csv.cell(0, 'campo_solo_canonico'), 'CANONICO HIJO CONSERVADO');
-    assert.equal(csv.cell(0, 'campo_solo_hijo'), 'Seguimiento íntegro');
-    assert.equal(csv.cell(0, 'Observaciones'), 'Observación más reciente del hijo');
-    assert.equal(csv.cell(0, '_expediente_registros_consolidados'), '2');
-    assert.equal(csv.cell(0, '_expediente_ultimo_movimiento'), String(BASE + 200));
-    assert.match(csv.cell(0, 'historial_expediente'), /Historial raíz completo/);
-    const history = JSON.parse(csv.cell(0, 'historial_expediente'));
-    assert.deepEqual(Object.keys(history).sort(), ['compartida', 'inicio', 'seguimiento']);
-    assert.equal(history.compartida.texto, 'Última gana');
+    const csv = await csvDownload(h, 'PROSPECCION', 2);
+    for (const row of [root, child]) {
+      const position = csv.rows.findIndex(cells => cells[0] === row.id);
+      assert.ok(position >= 0);
+      assert.equal(csv.cell(position, '_activity_path'), `gestor_activities/${row.id}`);
+      assert.equal(csv.cell(position, 'UID'), row.uid);
+      assert.equal(csv.cell(position, 'UID de usuario'), row.user_uid);
+      assert.equal(csv.cell(position, 'Nombre de usuario'), row.nombre_usuario);
+      assert.equal(csv.cell(position, 'Correo de usuario'), row.correo_usuario);
+      assert.equal(csv.cell(position, 'Marca de tiempo de creación'), String(row.created_at));
+      assert.equal(csv.cell(position, 'campo_solo_canonico'), row.campo_solo_canonico);
+      assert.equal(csv.cell(position, 'Observaciones'), row.observaciones);
+      assert.deepEqual(JSON.parse(csv.cell(position, 'historial_expediente')), row.historial_expediente);
+      assert.equal(csv.cell(position, 'campo_solo_raiz'), row.campo_solo_raiz || '');
+      assert.equal(csv.cell(position, 'campo_solo_hijo'), row.campo_solo_hijo || '');
+    }
+    assert.ok(csv.rows.every(cells => !cells[csv.header.indexOf('_expediente_registros_consolidados')]));
+    assert.ok(csv.rows.every(cells => !cells[csv.header.indexOf('_expediente_ultimo_movimiento')]));
     assert.deepEqual(h.canonicalReads.map(read => read.route).sort(), indexed ? [root, child].map(row => `gestor_activities/${row.id}`).sort() : []);
   });
 }
@@ -936,7 +940,7 @@ for (const label of ['auth', 'filtro']) {
 }
 
 for (const indexed of [false, true]) {
-  test(`consolidación export-only normaliza alias PROSPECTO y seguimiento_de; ${indexed ? 'índice' : 'directa'} conserva historial/arrays objetos como JSON`, async () => {
+  test(`normalización individual de alias PROSPECTO y seguimiento_de; ${indexed ? 'índice' : 'directa'} conserva dos historias separadas y arrays como JSON`, async () => {
     const h = harness();
     if (indexed) h.node('activityPlaza').value = 'CHIHUAHUA';
     const root = record(h, 0, 'PROSPECCION', { es_expediente_prospeccion: true, actualizado_en: BASE + 100, historial_expediente: { inicio: { fecha: BASE } }, solo_raiz: 'Conservado' });
@@ -947,19 +951,25 @@ for (const indexed of [false, true]) {
     });
     install(h, [root, child], indexed ? 'activity_summaries/plazas/CHIHUAHUA' : 'gestor_activities');
     await h.node('activityExportPROSPECCION').click();
-    const csv = await csvDownload(h, 'PROSPECCION', 1);
-    assert.equal(csv.cell(0, 'ID de actividad'), root.id);
-    assert.equal(csv.cell(0, 'Tipo de actividad'), 'PROSPECCION');
-    assert.equal(csv.cell(0, 'Seguimiento de'), root.id);
-    assert.equal(csv.cell(0, 'Observaciones'), 'Actualizado desde hijo alias');
-    assert.equal(csv.cell(0, 'solo_raiz'), 'Conservado');
-    assert.deepEqual(JSON.parse(csv.cell(0, 'array_objetos')), child.array_objetos);
-    assert.deepEqual(Object.keys(JSON.parse(csv.cell(0, 'historial_expediente'))).sort(), ['avance', 'inicio']);
+    const csv = await csvDownload(h, 'PROSPECCION', 2);
+    const rootPosition = csv.rows.findIndex(cells => cells[0] === root.id);
+    const childPosition = csv.rows.findIndex(cells => cells[0] === child.id);
+    assert.ok(rootPosition >= 0 && childPosition >= 0);
+    assert.equal(csv.cell(childPosition, 'Tipo de actividad'), 'PROSPECCION');
+    assert.equal(csv.cell(childPosition, 'Seguimiento de'), root.id);
+    assert.equal(csv.cell(childPosition, 'expediente_prospeccion_id'), root.id);
+    assert.equal(csv.cell(childPosition, 'Observaciones'), 'Actualizado desde hijo alias');
+    assert.equal(csv.cell(rootPosition, 'Observaciones'), '');
+    assert.equal(csv.cell(rootPosition, 'solo_raiz'), 'Conservado');
+    assert.equal(csv.cell(childPosition, 'solo_raiz'), '');
+    assert.deepEqual(JSON.parse(csv.cell(childPosition, 'array_objetos')), child.array_objetos);
+    assert.deepEqual(JSON.parse(csv.cell(rootPosition, 'historial_expediente')), root.historial_expediente);
+    assert.deepEqual(JSON.parse(csv.cell(childPosition, 'historial_expediente')), child.historial_expediente);
     assert.deepEqual(h.canonicalReads.map(read => read.route).sort(), indexed ? [root, child].map(row => `gestor_activities/${row.id}`).sort() : []);
   });
 }
 
-test('hijo técnico coincidente desaparecido no permite exportar sólo raíz ni un expediente parcialmente consolidado', async () => {
+test('hijo coincidente desaparecido no permite exportar sólo la fila de raíz ni un archivo parcial', async () => {
   const h = harness();
   h.node('activityPlaza').value = 'CHIHUAHUA';
   const root = record(h, 0, 'PROSPECCION', { es_expediente_prospeccion: true });
@@ -971,7 +981,7 @@ test('hijo técnico coincidente desaparecido no permite exportar sólo raíz ni 
   assert.deepEqual(h.canonicalReads.map(read => read.route).sort(), [root, child].map(row => `gestor_activities/${row.id}`).sort());
 });
 
-test('consolidación no amplía rango a raíces/seguimientos históricos excluidos de la búsqueda', async () => {
+test('exportación por ID no amplía rango a raíces/seguimientos históricos excluidos de la búsqueda', async () => {
   const h = harness();
   h.node('activityPlaza').value = 'CHIHUAHUA';
   const oldTime = new Date('2026-11-05T10:00:00').getTime();
@@ -981,7 +991,8 @@ test('consolidación no amplía rango a raíces/seguimientos históricos excluid
   await h.node('activityExportPROSPECCION').click();
   const csv = await csvDownload(h, 'PROSPECCION', 1);
   assert.equal(csv.cell(0, 'ID de actividad'), child.id);
-  assert.equal(csv.cell(0, 'ID de prospecto raíz'), root.id);
+  assert.equal(csv.cell(0, 'expediente_prospeccion_id'), root.id);
+  assert.equal(csv.cell(0, 'Seguimiento de'), root.id);
   assert.equal(csv.cell(0, 'Observaciones'), child.observaciones);
   assert.ok(!csv.header.includes('solo_historico'));
   assert.deepEqual(h.canonicalReads.map(read => read.route), [`gestor_activities/${child.id}`]);
@@ -1200,7 +1211,7 @@ for (const indexState of ['ausente', 'parcial']) {
 }
 
 for (const layout of ['ambos anidados', 'raiz anidada', 'hijo anidado']) {
-  test(`PROSPECCION ${layout}: consolida historia fresca y conserva path de raíz, no el path del último seguimiento`, async () => {
+  test(`PROSPECCION ${layout}: dos filas con historia fresca y path propio, sin mezclar raíz y seguimiento`, async () => {
     const h = harness(); h.node('activityPlaza').value = 'CHIHUAHUA';
     const root = record(h, 0, 'PROSPECCION', { es_expediente_prospeccion: true, actualizado_en: BASE + 100, solo_raiz: 'RAIZ FRESCA', historial_expediente: { inicio: { fecha: BASE, texto: 'Inicio fresco' } } });
     const child = record(h, 1, 'PROSPECCION', { seguimiento_de: root.id, actualizado_en: BASE + 200, solo_hijo: 'HIJO FRESCO', historial_expediente: { avance: { fecha: BASE + 200, texto: 'Avance fresco' } } });
@@ -1209,12 +1220,15 @@ for (const layout of ['ambos anidados', 'raiz anidada', 'hijo anidado']) {
     put(h.store, rootPath, root); put(h.store, childPath, child);
     put(h.store, 'activity_summaries/plazas/CHIHUAHUA', { [root.id]: indexRecord(root), [child.id]: indexRecord(child) });
     await h.node('activityExportPROSPECCION').click();
-    const csv = await csvDownload(h, 'PROSPECCION', 1);
-    assert.equal(csv.cell(0, 'ID de actividad'), root.id);
-    assert.equal(csv.cell(0, '_activity_path'), rootPath);
-    assert.equal(csv.cell(0, 'solo_raiz'), 'RAIZ FRESCA');
-    assert.equal(csv.cell(0, 'solo_hijo'), 'HIJO FRESCO');
-    assert.deepEqual(Object.keys(JSON.parse(csv.cell(0, 'historial_expediente'))).sort(), ['avance', 'inicio']);
+    const csv = await csvDownload(h, 'PROSPECCION', 2);
+    for (const [row, rowPath] of [[root, rootPath], [child, childPath]]) {
+      const position = csv.rows.findIndex(cells => cells[0] === row.id);
+      assert.ok(position >= 0);
+      assert.equal(csv.cell(position, '_activity_path'), rowPath);
+      assert.equal(csv.cell(position, 'solo_raiz'), row.solo_raiz || '');
+      assert.equal(csv.cell(position, 'solo_hijo'), row.solo_hijo || '');
+      assert.deepEqual(JSON.parse(csv.cell(position, 'historial_expediente')), row.historial_expediente);
+    }
     assert.deepEqual(h.canonicalReads.map(read => read.route).sort(), [rootPath, childPath].sort());
   });
 }
@@ -1325,3 +1339,150 @@ test('legacy anidado con fecha sólo en bitácora conserva fecha real en preview
   assert.equal(csv.cell(0, '_activity_path'), `gestor_activities/legacy/${row.id}`);
   assert.equal(h.canonicalReads.length, 1);
 });
+
+// Contrato de exportación: una actividad/ID/ruta, nunca una fila por expediente.
+for (const indexed of [false, true]) {
+  test(`600 actividades = 200 General + 200 Cobranza + 40 expedientes × 5 IDs; tres archivos y captura, no actualización (${indexed ? 'índice' : 'directa'})`, async () => {
+    const h = harness();
+    if (indexed) h.node('activityPlaza').value = 'CHIHUAHUA';
+    const outsideTime = new Date('2026-11-05T10:00:00').getTime();
+    const futureTime = new Date('2026-11-07T10:00:00').getTime();
+    const outsideRoot = record(h, 900, 'PROSPECCION', {
+      id: h.api.firebasePushIdBoundary(outsideTime, '-'), created_at: outsideTime,
+      actualizado_en: BASE, es_expediente_prospeccion: true, solo_raiz_fuera: 'NO INCORPORAR RAIZ FUERA DEL RANGO',
+    });
+    const expected = [
+      ...Array.from({ length: 200 }, (_, index) => record(h, index, 'GENERAL')),
+      ...Array.from({ length: 200 }, (_, index) => record(h, 200 + index, 'COBRANZA', { monto: index + 0.25 })),
+    ];
+    for (let file = 0; file < 40; file += 1) {
+      const rootId = file === 0 ? outsideRoot.id : h.api.firebasePushIdBoundary(BASE + 400 + file * 5, '-');
+      for (let step = 0; step < 5; step += 1) {
+        const index = 400 + file * 5 + step;
+        expected.push(record(h, index, step % 2 ? 'PROSPECTO' : 'PROSPECCION', {
+          uid: `author-${file}-${step}`, user_uid: `author-${file}-${step}`,
+          nombre_usuario: `Autor expediente ${file} paso ${step}`, correo_usuario: `autor-${file}-${step}@example.test`,
+          expediente_prospeccion_id: rootId, prospecto_raiz_id: rootId,
+          ...(step || file === 0 ? { seguimiento_de: rootId } : { es_expediente_prospeccion: true }),
+          numero_seguimiento: step, actualizado_en: step % 2 ? outsideTime : futureTime,
+          observaciones: `OBSERVACION INDIVIDUAL ${file}/${step}`,
+          campo_intermedio: `DATO INTACTO ${file}/${step}`,
+          estado_paso: { expediente: file, paso: step, importe: step + 0.5 },
+          historial_expediente: { [`paso_${step}`]: { fecha: BASE + index, autor: `author-${file}-${step}`, texto: `Historia propia ${file}/${step}` } },
+          ...(step === 2 ? { exclusivo_intermedio: `INTERMEDIO ${file}` } : {}),
+        }));
+      }
+    }
+    // Clave dentro de la query, captura fuera, actualización dentro: tampoco es coincidencia.
+    const outsideCapture = record(h, 700, 'PROSPECCION', {
+      created_at: futureTime, actualizado_en: BASE, comentarios: 'NO EXPORTAR CAPTURA FUERA CON ACTUALIZACION DENTRO',
+    });
+    install(h, [...expected, outsideRoot, outsideCapture], indexed ? 'activity_summaries/plazas/CHIHUAHUA' : 'gestor_activities');
+    const exported = [];
+    for (const [downloadIndex, type] of TYPES.entries()) {
+      const readsBefore = h.canonicalReads.length;
+      await h.node(`activityExport${type}`).click();
+      assert.deepEqual(h.alerts, []);
+      assert.equal(h.downloads.length, downloadIndex + 1, 'Un archivo completo por botón');
+      const download = h.downloads[downloadIndex];
+      assert.equal(download.filename, `actividades_${type.toLowerCase()}_${DAY}_a_${DAY}.csv`);
+      const text = await download.blob.text();
+      const csv = parseCsv(text);
+      assert.equal(csv.rows.length, 200, `${type}: una fila por cada ID`);
+      assert.match(h.node('activityExportStatus').textContent, /Exportación completa: 200 registro/);
+      const categoryExpected = expected.filter(row => h.api.activityCategory(row) === type);
+      assert.deepEqual(csv.rows.map(cells => cells[0]).sort(), categoryExpected.map(row => row.id).sort());
+      for (const row of categoryExpected) {
+        const position = csv.rows.findIndex(cells => cells[0] === row.id);
+        exported.push(csv.cell(position, 'ID de actividad'));
+        assert.equal(csv.cell(position, '_activity_path'), `gestor_activities/${row.id}`);
+        assert.equal(csv.cell(position, 'UID'), row.uid);
+        assert.equal(csv.cell(position, 'UID de usuario'), row.user_uid);
+        assert.equal(csv.cell(position, 'Nombre de usuario'), row.nombre_usuario);
+        assert.equal(csv.cell(position, 'Correo de usuario'), row.correo_usuario);
+        assert.equal(csv.cell(position, 'Marca de tiempo de creación'), String(row.created_at));
+        assert.equal(csv.cell(position, 'Fecha y hora de registro'), h.api.formatRecordDateTime(row.created_at));
+        assert.equal(csv.cell(position, 'campo_solo_canonico'), row.campo_solo_canonico);
+        if (type === 'PROSPECCION') {
+          assert.equal(csv.cell(position, 'Tipo de actividad'), 'PROSPECCION');
+          assert.equal(csv.cell(position, 'actualizado_en'), String(row.actualizado_en));
+          assert.equal(csv.cell(position, 'Observaciones'), row.observaciones);
+          assert.equal(csv.cell(position, 'campo_intermedio'), row.campo_intermedio);
+          assert.equal(csv.cell(position, 'exclusivo_intermedio'), row.exclusivo_intermedio || '');
+          assert.equal(csv.cell(position, 'expediente_prospeccion_id'), row.expediente_prospeccion_id);
+          assert.deepEqual(JSON.parse(csv.cell(position, 'estado_paso')), row.estado_paso);
+          assert.deepEqual(JSON.parse(csv.cell(position, 'historial_expediente')), row.historial_expediente);
+        }
+      }
+      assert.doesNotMatch(text, /NO INCORPORAR RAIZ FUERA|NO EXPORTAR CAPTURA FUERA/);
+      assert.equal(h.canonicalReads.length - readsBefore, indexed ? 200 : 0, 'Ningún get adicional de raíces o registros fuera de captura');
+      assert.equal(h.api.busy(), false);
+      assert.ok(TYPES.every(value => !h.node(`activityExport${value}`).disabled));
+    }
+    assert.equal(exported.length, 600);
+    assert.equal(new Set(exported).size, 600);
+    assert.deepEqual(exported.sort(), expected.map(row => row.id).sort(), 'Unión exacta de los tres archivos, sin faltantes, repetidos ni raíces agregadas');
+    assert.deepEqual(h.shallowReads, Array(3).fill('gestor_activities'), 'Sólo enumeración fresca existente por exportación');
+    assert.ok(h.queryReads.every(read => read.count <= 51));
+    assert.ok(h.maxCanonical() <= 8);
+    assert.deepEqual(h.forbidden, []);
+  });
+
+  test(`un ID con cinco eventos históricos conserva una sola fila y el JSON completo (${indexed ? 'índice' : 'directa'})`, async () => {
+    const h = harness();
+    if (indexed) h.node('activityPlaza').value = 'CHIHUAHUA';
+    const history = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`evento_${index}`, {
+      fecha: BASE + index, uid: `history-author-${index}`, texto: `Evento individual ${index}`, detalle: { paso: index },
+    }]));
+    const row = record(h, 0, 'PROSPECCION', {
+      es_expediente_prospeccion: true, historial_expediente: history,
+      actualizado_en: new Date('2026-11-07T10:00:00').getTime(),
+    });
+    install(h, [row], indexed ? 'activity_summaries/plazas/CHIHUAHUA' : 'gestor_activities');
+    await h.node('activityExportPROSPECCION').click();
+    const csv = await csvDownload(h, 'PROSPECCION', 1);
+    assert.equal(csv.cell(0, 'ID de actividad'), row.id);
+    assert.equal(csv.cell(0, '_activity_path'), `gestor_activities/${row.id}`);
+    assert.equal(csv.cell(0, 'Marca de tiempo de creación'), String(BASE));
+    assert.deepEqual(JSON.parse(csv.cell(0, 'historial_expediente')), history);
+    assert.equal(Object.keys(JSON.parse(csv.cell(0, 'historial_expediente'))).length, 5);
+    assert.equal(h.canonicalReads.length, indexed ? 1 : 0);
+  });
+}
+
+for (const indexed of [false, true]) {
+  test(`cinco IDs del mismo expediente: filtros combinados de autor, rol, plaza y acción se evalúan sobre cada paso (${indexed ? 'índice' : 'directa'})`, async () => {
+    const h = harness();
+    h.node('activityRole').value = 'GESTOR';
+    if (indexed) h.node('activityPlaza').value = 'CHIHUAHUA';
+    h.node('activityUser').value = 'autor seleccionado';
+    h.api.setActions(['PROSPECCION|LLAMADA TELEFONICA']);
+    const root = record(h, 0, 'PROSPECCION', {
+      es_expediente_prospeccion: true, nombre_usuario: 'Otra persona', correo_usuario: 'otra@example.test',
+      solo_raiz_rechazada: 'NO MEZCLAR RAIZ QUE NO CUMPLE FILTROS',
+    });
+    const selected = record(h, 2, 'PROSPECCION', {
+      seguimiento_de: root.id, uid: 'selected-author', user_uid: 'selected-author',
+      nombre_usuario: 'Autor seleccionado', correo_usuario: 'seleccionado@example.test',
+      gestion_realizada: 'LLAMADA TELEFONICA',
+      campo_intermedio: 'PASO 2 COINCIDENTE', historial_expediente: { paso2: { fecha: BASE + 2, texto: 'Sólo historia del ID elegido' } },
+    });
+    const wrongRole = { ...selected, id: h.api.firebasePushIdBoundary(BASE + 1, '-'), created_at: BASE + 1, rol: 'CANJES' };
+    const wrongAction = { ...selected, id: h.api.firebasePushIdBoundary(BASE + 3, '-'), created_at: BASE + 3, tipo_accion: 'OTRA ACCION', gestion_realizada: 'OTRA ACCION' };
+    const rejected = indexed
+      ? { ...selected, id: h.api.firebasePushIdBoundary(BASE + 4, '-'), created_at: BASE + 4, plaza: 'TAMPICO' }
+      : { ...selected, id: h.api.firebasePushIdBoundary(BASE + 4, '-'), created_at: BASE + 4, nombre_usuario: 'Otra persona', correo_usuario: 'otra@example.test' };
+    install(h, [root, wrongRole, selected, wrongAction, rejected], indexed ? 'activity_summaries/plazas/CHIHUAHUA' : 'gestor_activities');
+    await h.node('activityExportPROSPECCION').click();
+    const csv = await csvDownload(h, 'PROSPECCION', 1);
+    assert.equal(csv.cell(0, 'ID de actividad'), selected.id);
+    assert.equal(csv.cell(0, 'UID'), selected.uid);
+    assert.equal(csv.cell(0, 'Nombre de usuario'), selected.nombre_usuario);
+    assert.equal(csv.cell(0, 'Marca de tiempo de creación'), String(selected.created_at));
+    assert.equal(csv.cell(0, 'campo_intermedio'), selected.campo_intermedio);
+    assert.equal(csv.cell(0, 'Seguimiento de'), root.id);
+    assert.deepEqual(JSON.parse(csv.cell(0, 'historial_expediente')), selected.historial_expediente);
+    assert.ok(!csv.header.includes('solo_raiz_rechazada'));
+    assert.deepEqual(h.canonicalReads.map(read => read.route), indexed ? [`gestor_activities/${selected.id}`] : []);
+  });
+}

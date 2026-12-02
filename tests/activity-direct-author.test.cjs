@@ -218,11 +218,12 @@ test('raíz fuera de rango: autor real Liliana, conservando actor, plaza, rango 
   assertProjectionOnly(h, records, before);
 });
 
-test('50 hijos de una raíz: consolidación y segunda página reutilizan identidad sin lecturas repetidas', async () => {
+test('50 hijos de una raíz conservan 50 IDs y una tarjeta; segunda página reutiliza identidad sin lecturas repetidas', async () => {
   const h = harness({ store: { gestor_activities: { [ROOT_ID]: liliana() } } });
   const records = prepare(h, Array.from({ length: 50 }, (_, index) => child(`child-${index}`, { created_at: BASE + index })));
   const before = immutableSnapshot(h, records);
-  assert.equal(records.length, 1);
+  assert.equal(records.length, 50);
+  assert.equal(new Set(records.map(record => record.id)).size, 50);
   assert.equal(itemOf(h, records).relatedRecords.length, 50);
   await h.api.activityResolveDirectDisplayAuthors(records);
   assertLiliana(itemOf(h, records));
