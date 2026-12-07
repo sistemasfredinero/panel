@@ -148,3 +148,47 @@ test('HTTP503 después de aprobación no revierte datos ni provoca UI error de s
   assert.equal(h.valueAt('permission_requests/source-1/approval_stage'), 'cleon'); assert.ok(h.valueAt(`notice_pending/actor/${event.id}`));
   assert.equal(h.calls.remove.length, 0); assert.equal(h.calls.update.length, 1); assert.ok(h.calls.alerts.some(text => text.includes('Solicitud enviada')));
 });
+
+for (const email of ['soporte@fredinero.com', 'cleon@fredinero.com']) {
+  for (const action of ['vpAprobarFlujo', 'vpDevolverFlujo']) test(`${email}: ${action} permite gestionar permiso pendiente RH con confirmación previa`, async () => {
+    const h = harness({ email });
+    seed(h, 'permisos', { ...initial(), estado: 'pendiente_vobo', approval_stage: 'cleon',
+      confirmada_empleado: true, visto_bueno_cleon: false });
+    await h.api.window[action]('source-1', 'permisos'); await tick();
+    const approved = action === 'vpAprobarFlujo';
+    const event = assertCommit(h, approved ? 'permission.panel_final_approved' : 'permission.panel_returned', 'permission_requests/source-1');
+    assert.equal(event.before.confirmada_empleado, true);
+    assert.equal(event.before.estado, 'pendiente_vobo');
+    assert.equal(event.after.approval_stage, approved ? 'completado' : 'jaguayo');
+    assert.equal(event.after.estado, approved ? 'aprobado_final' : 'sin_responder');
+    assert.equal(event.after.confirmada_empleado, approved);
+    assert.equal(h.calls.http.length, 1); assert.equal(h.calls.refresh, 1);
+  });
+}
+
+for (const type of ['permisos', 'vacaciones']) test(`${type}: la excepción de pendiente RH no reabre solicitudes finalizadas, canceladas ni confirmaciones ambiguas`, async () => {
+  const closed = [
+    { visto_bueno_cleon: true }, { approval_stage: 'completado' }, { cancelado: true },
+    ...['aprobado_final', 'confirmada', 'activo', 'gozado', 'gozados', 'cancelado', 'cancelada'].map(estado => ({ estado })),
+    { estado: 'sin_responder' }, { approval_stage: 'jaguayo' },
+  ];
+  if (type === 'vacaciones') closed.push({});
+  for (const extra of closed) {
+    const h = harness();
+    seed(h, type, { ...initial(type), estado: 'pendiente_vobo', approval_stage: 'cleon',
+      confirmada_empleado: true, visto_bueno_cleon: false, ...extra });
+    await h.api.window.vpAprobarFlujo('source-1', type);
+    await h.api.window.vpDevolverFlujo('source-1', type); await tick();
+    assert.equal(h.calls.get.length, 0, JSON.stringify(extra));
+    assert.equal(h.calls.update.length, 0); assert.equal(h.calls.http.length, 0);
+  }
+});
+
+for (const email of ['alfredo@fredinero.com', 'gestor@fredinero.com', 'lgallegos@fredinero.com']) test(`${email}: pendiente RH con confirmación previa no concede aprobación ni devolución`, async () => {
+  const h = harness({ email });
+  seed(h, 'permisos', { ...initial(), estado: 'pendiente_vobo', approval_stage: 'cleon',
+    confirmada_empleado: true, visto_bueno_cleon: false });
+  await h.api.window.vpAprobarFlujo('source-1', 'permisos');
+  await h.api.window.vpDevolverFlujo('source-1', 'permisos'); await tick();
+  assert.equal(h.calls.get.length, 0); assert.equal(h.calls.update.length, 0); assert.equal(h.calls.http.length, 0);
+});

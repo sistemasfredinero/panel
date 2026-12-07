@@ -461,6 +461,39 @@ def test_viewport(browser, width):
         page.evaluate('availabilityTest.login();availabilityTest.seed();window.renderVacPerm();')
         assert_groups(page, INITIAL_NAMES)
 
+    def pending_rh_actions():
+        for email, allowed in [('soporte@fredinero.com', True),
+                               ('cleon@fredinero.com', True),
+                               ('admin@example.test', False)]:
+            page.evaluate('''(email) => {
+              availabilityTest.login('ADMINISTRATIVO', email);
+              const rows = [
+                permission('pending-rh-a', 'Permiso Pendiente RH A', {
+                  rol:'CANJES', estado:'pendiente_vobo', approval_stage:'cleon',
+                  confirmada_empleado:true, visto_bueno_cleon:false,
+                  fecha_inicio:'01/11/2026', fecha_regreso:'02/11/2026'}),
+                permission('pending-rh-b', 'Permiso Pendiente RH B', {
+                  rol:'CANJES', estado:'pendiente_vobo', approval_stage:'cleon',
+                  confirmada_empleado:true, visto_bueno_cleon:false,
+                  fecha_inicio:'03/11/2026', fecha_regreso:'03/11/2026'})
+              ];
+              availabilityTest.seed(rows, ['permisos']);window.renderVacPerm();
+            }''', email)
+            rows = page.locator('#vacPermTableContainer tbody tr')
+            check(rows.count() == 2, 'No se renderizaron los dos permisos pendientes RH')
+            for index in range(2):
+                row = rows.nth(index)
+                check('Pendiente VoBo RH' in row.inner_text(), 'La confirmación previa cerró el permiso')
+                for handler in ['vpAprobarFlujo', 'vpDevolverFlujo']:
+                    button = row.locator(f'button[onclick*="{handler}"]')
+                    check(button.count() == int(allowed), f'{email}: acción {handler} incorrecta')
+                    if allowed:
+                        check(button.is_visible(), f'{email}: acción {handler} oculta')
+            check(page.locator('#vpAvailabilityCards li').count() == 0,
+                  'Los permisos pendientes RH se mostraron como ausencias aprobadas')
+        page.evaluate('availabilityTest.login();availabilityTest.seed();window.renderVacPerm();')
+        assert_groups(page, INITIAL_NAMES)
+
     def session_cleanup():
         page.evaluate('availabilityTest.logout()')
         check(page.locator('#vpAvailabilityCards').inner_html() == '', 'Logout no elimina tarjetas')
@@ -485,6 +518,7 @@ def test_viewport(browser, width):
         run('etiquetas relativas y recálculo sin IO al día siguiente', relative_days)
         run('acceso management-only real y privacidad de Cleon/RH', manager_scope)
         run('Cleon ve sus solicitudes, sin aprobarlas ni rutas de Soporte', cleon_self_visibility)
+        run('Soporte/RH ven acciones pendientes RH sin reabrirlas ni consultar Firebase', pending_rh_actions)
         run('logout limpia snapshot, tabla, tarjetas y timer', session_cleanup)
         run('grid responsive y ningún overflow horizontal', no_overflow)
         page.screenshot(path=screenshot, full_page=True)

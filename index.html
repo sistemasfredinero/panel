@@ -9331,10 +9331,13 @@
 
   function vpSolicitudEnEtapaFinal(sol) {
     const estado = String(sol?.estado || '').trim().toLowerCase();
+    // En permisos, aceptar las fechas no sustituye el VoBo pendiente de RH.
+    // La excepción es sólo para esa etapa explícita; los cierres reales prevalecen.
+    const permisoPendienteRH = sol?._tipo === 'permisos' && estado === 'pendiente_vobo' && sol?.approval_stage === 'cleon';
     return Boolean(
       sol?.cancelado
       || sol?.visto_bueno_cleon
-      || sol?.confirmada_empleado
+      || (sol?.confirmada_empleado && !permisoPendienteRH)
       || sol?.approval_stage === 'completado'
       || ['aprobado_final', 'confirmada', 'activo', 'gozado', 'gozados', 'cancelado', 'cancelada'].includes(estado)
     );
