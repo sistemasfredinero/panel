@@ -204,3 +204,62 @@ test('UID/email de sesión inválidos fallan localmente en prepare y jamás cons
   }
   assert.equal(h.calls.get.length, 0); assert.equal(h.calls.http.length, 0); assert.equal(h.calls.update.length, 0);
 });
+
+for (const [kind, oldSlug] of [
+  ['permission.panel_stage_approved', 'permission_created'],
+  ['permission.panel_final_approved', 'permission_panel_stage_approved'],
+  ['vacation.panel_stage_approved', 'vacation_created'],
+]) test(`nuevo ${kind} sustituye la prueba anterior sin borrar eventos, historial ni pendientes`, async () => {
+  const h = harness(), previous = id(0), collection = CONTRACT.NOTICE_SOURCE_COLLECTIONS[kind];
+  const source = `${collection}/source-1`, final = kind.endsWith('panel_final_approved');
+  const before = { ...initial(), approval_stage: final ? 'cleon' : 'jaguayo', last_notice_id: previous,
+    notice_validation: { [oldSlug]: previous }, historial: { anterior: { nota: 'Conservar historial' } } };
+  const original = structuredClone(before), oldEvent = { id: previous, kind: oldSlug, history: 'Conservar evento' };
+  h.seed(source, before); h.seed(`notice_events/${previous}`, oldEvent);
+  h.seed(`notice_pending/uid-own/${previous}`, { created_at: 1 });
+  const event = await h.client.save({ kind, sourceId: 'source-1', before, patch: {
+    approval_stage: final ? 'completado' : 'cleon',
+    ...(kind.startsWith('permission.') ? { estado: final ? 'aprobado_final' : 'pendiente_vobo', confirmada_empleado: true } : {}),
+  } });
+  await tick();
+  const slug = kind.replace(/[.-]/g, '_'), changes = h.calls.update[0];
+  assert.deepEqual(h.valueAt(`${source}/notice_validation`), { [slug]: event.id }, 'No conservar pruebas vinculadas a otro evento');
+  assert.deepEqual(changes[`${source}/notice_validation`], { [slug]: event.id }, 'Reemplazar sólo el mapa técnico en el update atómico');
+  assert.ok(!Object.keys(changes).some(p => p.startsWith(`${source}/notice_validation/`)), 'Sin rutas padre/hijo solapadas');
+  assert.equal(event.previous_event_id, previous); assert.equal(h.valueAt(`${source}/last_notice_id`), event.id);
+  assert.deepEqual(h.valueAt(`${source}/metadata`), original.metadata);
+  assert.deepEqual(h.valueAt(`${source}/historial`), original.historial);
+  assert.deepEqual(h.valueAt(`notice_events/${previous}`), oldEvent);
+  assert.deepEqual(h.valueAt(`notice_pending/uid-own/${previous}`), { created_at: 1 });
+  assert.deepEqual(before, original, 'No mutar el snapshot canónico');
+  assert.equal(h.calls.update.length, 1); assert.equal(h.calls.http.length, 1);
+  assert.ok(h.calls.remove.every(p => p === `notice_pending/uid-own/${event.id}`));
+});
+
+test('attach ignora pruebas inyectadas por el caller y conserva un único mapa preparado de validación', () => {
+  const h = harness(), prepared = prepare(h), marker = `${sourcePath}/notice_validation`;
+  const ops = h.client.attach([
+    { path: `${marker}/permission_created`, value: 'n_forged' },
+    { path: marker, value: { permission_created: 'n_forged' } },
+    { path: `${sourcePath}/last_notice_id`, value: 'n_forged' },
+    { path: sourcePath, value: { estado: 'pendiente_vobo', notice_validation: { permission_created: 'n_forged' }, last_notice_id: 'n_forged' } },
+  ], prepared);
+  assert.deepEqual(ops.filter(op => op.path === marker).map(op => op.value), [{ permission_panel_stage_approved: prepared.event.id }]);
+  assert.ok(!ops.some(op => op.path.startsWith(`${marker}/`)));
+  assert.equal(ops.find(op => op.path === `${sourcePath}/last_notice_id`).value, prepared.event.id);
+  const keys = ops.map(op => op.path);
+  assert.ok(keys.every(p => keys.every(q => p === q || !q.startsWith(`${p}/`))));
+});
+
+test('fallo del update conserva la prueba y el evento anteriores y no despacha el aviso nuevo', async () => {
+  const h = harness({ update: async () => { throw Error('permission_denied'); } }), previous = id(0);
+  const before = { ...initial(), last_notice_id: previous, notice_validation: { permission_created: previous } };
+  h.seed(sourcePath, before); h.seed(`notice_events/${previous}`, { id: previous });
+  h.seed(`notice_pending/uid-own/${previous}`, { created_at: 1 });
+  await assert.rejects(h.client.save({ kind: 'permission.panel_stage_approved', sourceId: 'source-1', before, patch: { approval_stage: 'cleon' } }), /permission_denied/);
+  await tick();
+  assert.deepEqual(h.valueAt(sourcePath), before);
+  assert.deepEqual(h.valueAt('notice_events'), { [previous]: { id: previous } });
+  assert.deepEqual(h.valueAt('notice_pending/uid-own'), { [previous]: { created_at: 1 } });
+  assert.equal(h.calls.http.length, 0); assert.equal(h.calls.remove.length, 0);
+});

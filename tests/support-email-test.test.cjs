@@ -9,7 +9,7 @@ test('correo de prueba: se eliminan tarjeta, mensaje aprobado, handler, estado y
   for (const obsolete of ['Correo de prueba aprobado', 'supportEmailTest', 'SupportEmailTest', 'SUPPORT_EMAIL_TEST', '/v1/diagnostics/email-test', 'ENVIAR_PRUEBA_SOPORTE', 'Prueba de correo seguro']) assert.ok(!html.includes(obsolete), `Referencia obsoleta: ${obsolete}`);
 });
 test('el cliente y los eventos productivos permanecen integrados sin diagnóstico de correo', () => {
-  assert.match(html, /import \{makePanelNoticeClient\} from '\.\/notice-client\.js\?v=integracion-1'/);
+  assert.match(html, /import \{makePanelNoticeClient\} from '\.\/notice-client\.js\?v=marcador-actual-20261207'/);
   assert.match(html, /const panelNotices=makePanelNoticeClient/);
   assert.match(html, /window\.reintentarAvisosPendientes=async\(\)=>\{const result=await panelNotices\.flush\(\)/);
   assert.match(html, /void panelNotices\.flush\(\)\.catch/);
