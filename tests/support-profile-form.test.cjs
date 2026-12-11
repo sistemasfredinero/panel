@@ -34,7 +34,7 @@ function realConstant(name) {
 
 function input(extra = {}) {
   return {
-    uid: 'AbC_Auth-UID9', correo: 'persona@example.test', nombre_completo: 'Ana María',
+    uid: 'AbC_Auth-UID9', correo: 'persona@fredinero.com', nombre_completo: 'Ana María',
     apellido_paterno: 'Pérez', rol: 'GESTOR', plaza: 'MERIDA CENTRO', ...extra,
   };
 }
@@ -61,9 +61,10 @@ function deferred() {
   return { promise, resolve };
 }
 
-function harness({ users = {}, support = true, confirmed = true, values = {}, hooks = {} } = {}) {
+function harness({ users = {}, directory = {}, support = true, confirmed = true, values = {}, hooks = {} } = {}) {
   const store = {
     users: plain(users),
+    notice_directory: { by_uid: {}, by_email: {}, ...plain(directory) },
     tokens: { legacy: { token: 'token-intacto' } },
     user_tokens: { legacy: { device: 'dispositivo-intacto' } },
     app_config: { data_usage: { reads: 17 } },
@@ -116,6 +117,8 @@ function harness({ users = {}, support = true, confirmed = true, values = {}, ho
   const auth = { currentUser: { uid: 'support-auth-uid', email: support ? 'soporte@fredinero.com' : 'gerente@example.test' } };
   const sandbox = {
     auth, database: {}, console,
+    setTimeout, clearTimeout,
+    btoa: value => Buffer.from(value, 'binary').toString('base64'),
     document: {
       getElementById: id => ids[id] || null,
       querySelectorAll: selector => selector.includes('supportProfile') ? Object.values(fields).map(id => ids[id]) : [],
@@ -155,7 +158,13 @@ function harness({ users = {}, support = true, confirmed = true, values = {}, ho
       return { committed: true, snapshot: snapshot(next) };
     },
     serverTimestamp: () => plain(SERVER_TIMESTAMP),
-    set: deny('set'), update: deny('update'), remove: deny('remove'),
+    set: deny('set'), remove: deny('remove'),
+    update: async (route, changes) => {
+      assert.equal(route, '', 'Una sola escritura multipath en raíz, nunca transacción de toda la base');
+      if (hooks.beforeUpdate) await hooks.beforeUpdate(route, h);
+      for (const [target, value] of Object.entries(changes)) setPath(target, value);
+      commits.push({ route, value: plain(changes) });
+    },
     createUserWithEmailAndPassword: deny('createUserWithEmailAndPassword'),
     signInWithEmailAndPassword: deny('signInWithEmailAndPassword'),
     fetchSignInMethodsForEmail: deny('fetchSignInMethodsForEmail'),
@@ -169,6 +178,10 @@ function harness({ users = {}, support = true, confirmed = true, values = {}, ho
   const context = vm.createContext(sandbox);
   const code = [
     realConstant('SUPPORT_PROFILE_ROLES'),
+    realConstant('SUPPORT_NOTICE_FIELDS'),
+    "const TAMPICO_MADERO_MANAGER_EMAIL = 'gerente.tampico@fredinero.com';",
+    ...['normaliseActivityText', 'supportNoticeKey', 'supportNoticeLabel', 'supportNoticeProfile', 'managerProfilePlazas', 'buildSupportNoticeDirectory',
+      'supportProfileNoticePlan', 'supportProfileAvailability', 'supportProfileWait'].map(realFunction),
     ...['privacyIsSupport', 'privacyEscape', 'normalizedSupportProfile', 'supportProfileFingerprint',
       'supportProfileInput', 'supportProfileSetBusy', 'supportProfileMessage'].map(realFunction),
     'let _supportProfileChecked = null;',
@@ -193,16 +206,16 @@ function harness({ users = {}, support = true, confirmed = true, values = {}, ho
 function assertBoundedReads(h) {
   for (const request of h.reads) {
     if (typeof request === 'string') {
-      assert.match(request, /^users\/[^./#$\[\]\/\s\x00-\x1f\x7f]{1,128}$/, 'Lectura únicamente por UID válido; nunca users completo');
+      assert.match(request, /^(?:users\/[^./#$\[\]\/\s\x00-\x1f\x7f]{1,128}|notice_directory\/(?:by_uid|by_email|manager_coverage|managers_by_plaza)\/[^./#$\[\]\/\x00-\x1f\x7f]+)$/, 'Sólo perfiles y entradas concretas del directorio; nunca raíces completas');
     } else {
       assert.equal(request.route, 'users');
       assert.equal(request.constraints.length, 3, 'Consulta acotada de correo');
       assert.deepEqual(request.constraints.find(item => item.type === 'orderByChild'), { type: 'orderByChild', field: 'correo' });
-      assert.deepEqual(request.constraints.find(item => item.type === 'equalTo'), { type: 'equalTo', value: 'persona@example.test' });
+      assert.deepEqual(request.constraints.find(item => item.type === 'equalTo'), { type: 'equalTo', value: 'persona@fredinero.com' });
       assert.deepEqual(request.constraints.find(item => item.type === 'limitToLast'), { type: 'limitToLast', value: 2 });
     }
   }
-  assert.equal(h.forbidden.length, 0, 'Sin escrituras generales, Auth SDK ni envío de correos');
+  assert.equal(h.forbidden.length, 0, 'Sin Auth SDK, escrituras destructivas ni envío de correos');
 }
 
 function assertNoWrites(h) {
@@ -218,7 +231,7 @@ function assertUnchecked(h) {
 
 test('normaliza exactamente seis campos, conserva mayúsculas del UID y no modifica la entrada', () => {
   const h = harness();
-  const original = input({ uid: '  AbC_Auth-UID9  ', correo: '  PERSONA@Example.Test  ', nombre_completo: '  Ana María  ', apellido_paterno: ' Pérez ', plaza: '  MÉRIDA   centro  ', password: 'NO-DEBE-COPIARSE', admin: true });
+  const original = input({ uid: '  AbC_Auth-UID9  ', correo: '  PERSONA@Fredinero.Com  ', nombre_completo: '  Ana María  ', apellido_paterno: ' Pérez ', plaza: '  MÉRIDA   centro  ', password: 'NO-DEBE-COPIARSE', admin: true });
   const before = plain(original);
   assert.deepEqual(plain(h.api.normalizedSupportProfile(original)), input());
   assert.deepEqual(original, before);
@@ -238,8 +251,8 @@ test('UID: límites 1 y 128; rechaza vacíos, whitespace interno, claves Firebas
 
 test('correo: trim/lowercase y rechazo de sintaxis inválida', () => {
   const { api } = harness();
-  assert.equal(api.normalizedSupportProfile(input({ correo: '  PERSONA@EXAMPLE.TEST ' })).correo, 'persona@example.test');
-  for (const correo of ['', 'persona', '@example.test', 'persona@', 'persona@example', 'persona example@test.com', 'persona@@example.test', 'persona@example.test\nOTRO']) {
+  assert.equal(api.normalizedSupportProfile(input({ correo: '  PERSONA@FREDINERO.COM ' })).correo, 'persona@fredinero.com');
+  for (const correo of ['', 'persona', '@example.test', 'persona@', 'persona@example', 'persona example@test.com', 'persona@@example.test', 'persona@fredinero.com\nOTRO']) {
     assert.throws(() => api.normalizedSupportProfile(input({ correo })), /correo|email/i, correo);
   }
 });
@@ -278,7 +291,7 @@ test('fingerprint JSON estable usa sólo los seis campos normalizados y detecta 
   assert.equal(typeof fingerprint, 'string');
   const serialized = JSON.parse(fingerprint);
   assert.deepEqual(serialized, Array.isArray(serialized) ? PROFILE_KEYS.map(key => expected[key]) : expected);
-  assert.equal(fingerprint, api.supportProfileFingerprint(api.normalizedSupportProfile(input({ correo: ' PERSONA@EXAMPLE.TEST ', plaza: ' mérida   centro ', ignored: 'dato' }))));
+  assert.equal(fingerprint, api.supportProfileFingerprint(api.normalizedSupportProfile(input({ correo: ' PERSONA@FREDINERO.COM ', plaza: ' mérida   centro ', ignored: 'dato' }))));
   assert.equal(fingerprint, api.supportProfileFingerprint(Object.fromEntries(Object.entries(expected).reverse())));
   for (const [key, value] of Object.entries(input({ uid: 'OtherUID', correo: 'other@example.test', nombre_completo: 'Otra Persona', apellido_paterno: 'Otro', rol: 'CANJES', plaza: 'SUR' }))) {
     assert.notEqual(api.supportProfileFingerprint(input({ [key]: value })), fingerprint, key);
@@ -348,7 +361,7 @@ test('UID existente, incluso con tokens y métricas históricos, nunca se sobres
 
 test('correo ya asociado a otro UID o duplicado bloquea el alta sin elegir un registro', async () => {
   for (const count of [1, 2, 3]) {
-    const users = Object.fromEntries(Array.from({ length: count }, (_, i) => [`old-${i}`, { correo: 'persona@example.test', tokens: { old: true } }]));
+    const users = Object.fromEntries(Array.from({ length: count }, (_, i) => [`old-${i}`, { correo: 'persona@fredinero.com', tokens: { old: true } }]));
     const h = harness({ users });
     const before = plain(h.store);
     await h.check();
@@ -369,24 +382,21 @@ test('guardar sin una comprobación previa se rechaza sin consultar ni escribir'
   assert.match(h.status(), /comprob|verific|revis/i);
 });
 
-test('guardar crea sólo users/UID con seis campos y creado_en de serverTimestamp', async () => {
+test('guardar crea perfil y directorio por UID y correo en un único update', async () => {
   const stale = { correo: 'stale@example.test', tokens: { old: 'intacto' }, metrics: { reads: 7 } };
   const h = harness({ users: { legacy: stale } });
   const before = plain(h.store);
-  await h.check();
-  const checkedReadCount = h.reads.length;
-  h.advance();
-  await h.save();
-  assert.equal(h.commits.length, 1);
-  assert.equal(h.transactions.length, 1);
-  assert.deepEqual(h.transactions[0], { route: 'users/AbC_Auth-UID9', options: { applyLocally: false } });
-  assert.deepEqual(h.commits[0], { route: 'users/AbC_Auth-UID9', value: { ...input(), creado_en: SERVER_TIMESTAMP } });
-  assert.ok(h.reads.slice(checkedReadCount).some(item => typeof item === 'object'), 'Reconsulta correo inmediatamente antes de la transacción');
-  delete h.store.users['AbC_Auth-UID9'];
-  assert.deepEqual(h.store, before, 'No modifica perfiles obsoletos, tokens ni métricas');
-  assertBoundedReads(h);
-  assertUnchecked(h);
-  assert.equal(h.api.state().busy, false);
+  await h.check(); const checkedReadCount = h.reads.length; h.advance(); await h.save();
+  assert.equal(h.commits.length, 1); assert.equal(h.transactions.length, 0);
+  const changes = h.commits[0].value;
+  const key = Buffer.from(input().correo).toString('base64url');
+  assert.deepEqual(Object.keys(changes).sort(), ['users/AbC_Auth-UID9', 'notice_directory/by_uid/AbC_Auth-UID9', 'notice_directory/by_email/' + key].sort());
+  assert.deepEqual(changes['users/AbC_Auth-UID9'], { ...input(), creado_en: SERVER_TIMESTAMP });
+  assert.deepEqual(changes['notice_directory/by_uid/AbC_Auth-UID9'], { uid:input().uid, email:input().correo, role:'GESTOR', plaza:input().plaza, name:input().nombre_completo, managedPlazas:[] });
+  assert.equal(changes['notice_directory/by_email/'+key], input().uid);
+  assert.equal(h.reads.length - checkedReadCount, 4);
+  delete h.store.users[input().uid]; delete h.store.notice_directory.by_uid[input().uid]; delete h.store.notice_directory.by_email[key];
+  assert.deepEqual(h.store, before); assertBoundedReads(h); assertUnchecked(h);
 });
 
 test('cada campo modificado tras comprobar exige una nueva comprobación sin I/O de guardado', async () => {
@@ -444,7 +454,7 @@ test('preview escapa contenido HTML controlado por el operador', async () => {
 test('correo que aparece entre comprobar y guardar bloquea la transacción', async () => {
   const h = harness();
   await h.check();
-  h.store.users.concurrent = { correo: 'persona@example.test', tokens: { race: 'intacto' } };
+  h.store.users.concurrent = { correo: 'persona@fredinero.com', tokens: { race: 'intacto' } };
   const before = plain(h.store);
   h.advance();
   await h.save();
@@ -454,18 +464,9 @@ test('correo que aparece entre comprobar y guardar bloquea la transacción', asy
   assertBoundedReads(h);
 });
 
-test('transacción aborta si otro proceso crea el UID después de las lecturas', async () => {
-  const raced = { correo: 'otra@example.test', tokens: { device: 'NO-BORRAR' }, metrics: { reads: 81 } };
-  const h = harness({ hooks: { beforeTransaction: (route, h) => { h.setPath(route, raced); } } });
-  await h.check();
-  h.advance();
-  await h.save();
-  assert.equal(h.transactions.length, 1);
-  assert.equal(h.commits.length, 0);
-  assert.deepEqual(h.store.users['AbC_Auth-UID9'], raced);
-  assertUnchecked(h);
-  assert.equal(h.api.state().busy, false);
-  assertBoundedReads(h);
+test('UID creado entre revisión y guardado bloquea el update', async () => {
+  const h=harness(); await h.check(); h.store.users[input().uid]={correo:'otra@fredinero.com',tokens:{device:'NO-BORRAR'}};
+  const before=plain(h.store); h.advance(); await h.save(); assertNoWrites(h); assert.deepEqual(h.store,before); assertUnchecked(h);
 });
 
 test('doble clic de comprobar comparte la exclusión busy y no duplica las lecturas', async () => {
@@ -484,11 +485,11 @@ test('doble clic de comprobar comparte la exclusión busy y no duplica las lectu
   await first;
   assert.ok(h.api.state().checked);
   assert.equal(h.api.state().busy, false);
-  assert.equal(h.reads.length, 2);
+  assert.equal(h.reads.length, 4);
   assertBoundedReads(h);
 });
 
-test('doble clic de guardar produce una sola transacción y un solo commit', async () => {
+test('doble clic de guardar produce un solo update y un solo commit', async () => {
   const entered = deferred();
   const release = deferred();
   let pause = false;
@@ -503,7 +504,7 @@ test('doble clic de guardar produce una sola transacción y un solo commit', asy
   await h.save();
   release.resolve();
   await first;
-  assert.equal(h.transactions.length, 1);
+  assert.equal(h.transactions.length, 0);
   assert.equal(h.commits.length, 1);
   assert.equal(h.api.state().busy, false);
   assertBoundedReads(h);
@@ -568,17 +569,11 @@ test('errores de lectura se comunican, limpian busy y no autorizan guardar', asy
   assert.match(h.status(), /fallo|permis|error|no se pudo/i);
 });
 
-test('fallo transaccional nunca confirma el alta y libera los botones', async () => {
-  const h = harness({ hooks: { beforeTransaction: () => { throw new Error('Fallo sintético de transacción'); } } });
-  await h.check();
-  h.advance();
-  await h.save();
-  assert.equal(h.commits.length, 0);
-  assert.equal(h.store.users['AbC_Auth-UID9'], undefined);
-  assert.equal(h.api.state().busy, false);
-  assert.equal(h.ids.supportProfileCheckButton.disabled, false);
-  assert.match(h.status(), /fallo|transacci|error|no se pudo/i);
-  assertBoundedReads(h);
+test('fallo del update no confirma el alta y libera los botones', async () => {
+  const h=harness({hooks:{beforeUpdate:()=>{throw Error('Fallo sintético de permisos');}}});
+  await h.check(); const before=plain(h.store); h.advance(); await h.save();
+  assert.equal(h.commits.length,0); assert.deepEqual(h.store,before); assert.equal(h.api.state().busy,false);
+  assert.match(h.status(),/fallo|permis/i); assertUnchecked(h); assertBoundedReads(h);
 });
 
 test('cambios de campos o confirmación durante comprobar invalidan el resultado', async () => {
@@ -594,30 +589,22 @@ test('cambios de campos o confirmación durante comprobar invalidan el resultado
   }
 });
 
-test('la transacción vuelve a comprobar al autor y aborta si cambia después de la última lectura', async () => {
-  const h = harness({ hooks: { beforeTransaction: (_route, h) => {
-    h.auth.currentUser = { uid: 'new-support-session', email: 'soporte@fredinero.com' };
-  } } });
-  await h.check();
-  h.advance();
-  await h.save();
-  assert.equal(h.transactions.length, 1);
-  assert.equal(h.commits.length, 0);
-  assert.equal(h.store.users['AbC_Auth-UID9'], undefined);
-  assertUnchecked(h);
-  assertBoundedReads(h);
+test('no confirma al nuevo usuario de sesión si cambia durante la escritura', async () => {
+  const h=harness({hooks:{beforeUpdate:()=>{h.auth.currentUser={uid:'otra-sesion',email:'otro@fredinero.com'};}}});
+  await h.check(); h.advance(); await h.save(); assert.equal(h.commits.length,1); assert.equal(h.ids.supportProfileForm.value,'');
+  assert.doesNotMatch(h.status(),/Alta creada/); assert.equal(h.api.state().busy,false);
 });
 
 test('reintento inmediato tras error se limita aun si se comprueba otra vez', async () => {
-  const h = harness({ hooks: { beforeTransaction: () => { throw new Error('Fallo sintético temporal'); } } });
+  const h = harness({ hooks: { beforeUpdate: () => { throw new Error('Fallo sintético temporal'); } } });
   await h.check();
   await h.save();
-  assert.equal(h.transactions.length, 1);
+  assert.equal(h.transactions.length, 0);
   await h.check();
   assert.ok(h.api.state().checked);
   const reads = h.reads.length;
   await h.save();
-  assert.equal(h.transactions.length, 1);
+  assert.equal(h.transactions.length, 0);
   assert.equal(h.reads.length, reads, 'El límite local rechaza antes de hacer lecturas');
   assert.equal(h.commits.length, 0);
   assert.match(h.status(), /esper|moment|reintent|frecuen|rápid|rapid/i);
@@ -626,7 +613,86 @@ test('reintento inmediato tras error se limita aun si se comprueba otra vez', as
 test('el resultado de comprobar advierte que no verifica Authentication', async () => {
   const h = harness();
   await h.check();
-  assert.match(h.status(), /no verific.{0,30}Auth|Auth.{0,30}no.{0,20}verific/i);
+  assert.match(h.status(), /Authentication.{0,40}manual/i);
   assertBoundedReads(h);
   assertNoWrites(h);
 });
+
+for (const field of ['by_uid', 'by_email']) test(`entrada existente en ${field} bloquea el alta sin tocarla`, async () => {
+  const key = field === 'by_uid' ? input().uid : Buffer.from(input().correo).toString('base64url');
+  const existing = field === 'by_uid' ? { uid: input().uid, name: 'Identidad anterior' } : 'otro_uid';
+  const h = harness({ directory: { [field]: { [key]: existing } } });
+  const before = plain(h.store); await h.check(); assert.match(h.status(), /directorio|identidad/i); await h.save();
+  assertNoWrites(h); assertUnchecked(h); assert.deepEqual(h.store, before); assertBoundedReads(h);
+});
+
+for (const field of ['by_uid', 'by_email']) test(`entrada en ${field} creada después de Revisar bloquea Guardar`, async () => {
+  const h = harness(); await h.check();
+  const key = field === 'by_uid' ? input().uid : Buffer.from(input().correo).toString('base64url');
+  h.store.notice_directory[field][key] = field === 'by_uid' ? { uid: input().uid } : 'otro_uid';
+  const before = plain(h.store); h.advance(); await h.save();
+  assertNoWrites(h); assertUnchecked(h); assert.deepEqual(h.store, before); assertBoundedReads(h);
+});
+
+for (const rol of ROLES) test(`alta conjunta válida para rol ${rol}`, async () => {
+  const h = harness({ values: { rol, plaza: 'CHIHUAHUA' } }); await h.check(); h.advance(); await h.save();
+  assert.equal(h.commits.length, 1, h.status()); const changes = h.commits[0].value;
+  assert.equal(changes['users/' + input().uid].rol, rol);
+  const row = changes['notice_directory/by_uid/' + input().uid];
+  assert.equal(row.role, rol); assert.equal(row.plaza, 'CHIHUAHUA');
+  if (rol === 'GERENTE') {
+    assert.deepEqual(row.managedPlazas, ['CHIHUAHUA']);
+    assert.deepEqual(changes['notice_directory/manager_coverage/' + input().uid], { CHIHUAHUA: true });
+    assert.equal(changes['notice_directory/managers_by_plaza/CHIHUAHUA'], input().uid);
+    assert.equal(Object.keys(changes).length, 5);
+  } else { assert.deepEqual(row.managedPlazas, []); assert.equal(Object.keys(changes).length, 3); }
+  assert.equal(h.transactions.length, 0); assert.equal(h.forbidden.length, 0);
+});
+
+test('Gerente Tampico conserva cobertura existente Tampico y Madero', async () => {
+  const h = harness({ values: { rol: 'GERENTE', correo: 'gerente.tampico@fredinero.com', plaza: 'TAMPICO' } });
+  await h.check(); h.advance(); await h.save(); assert.equal(h.commits.length, 1, h.status());
+  const changes = h.commits[0].value;
+  assert.deepEqual(changes['notice_directory/by_uid/' + input().uid].managedPlazas, ['TAMPICO', 'MADERO']);
+  assert.deepEqual(changes['notice_directory/manager_coverage/' + input().uid], { TAMPICO: true, MADERO: true });
+  assert.equal(changes['notice_directory/managers_by_plaza/TAMPICO'], input().uid);
+  assert.equal(changes['notice_directory/managers_by_plaza/MADERO'], input().uid);
+});
+
+test('no sustituye al gerente ya registrado de una plaza', async () => {
+  const h = harness({ values: { rol: 'GERENTE', plaza: 'CHIHUAHUA' }, directory: { managers_by_plaza: { CHIHUAHUA: 'gerente_anterior' } } });
+  const before = plain(h.store); await h.check(); assert.match(h.status(), /gerencia.*CHIHUAHUA|cobertura/i); await h.save(); assertNoWrites(h); assertUnchecked(h); assert.deepEqual(h.store, before);
+});
+
+test('correos fuera del dominio operativo se rechazan antes de consultar o escribir', async () => {
+  const h = harness({ values: { correo: 'persona@example.test' } }); await h.check(); assert.match(h.status(), /dominio|fredinero|correo/i); await h.save();
+  assert.equal(h.reads.length, 0); assertNoWrites(h); assertUnchecked(h);
+});
+
+test('UID no admitido por el directorio se rechaza sin IO', async () => {
+  for (const uid of ['uid+externo', 'uid%20', '__proto__', 'constructor']) {
+    const h = harness({ values: { uid } }); await h.check(); await h.save(); assert.equal(h.reads.length, 0); assertNoWrites(h);
+  }
+});
+
+test('alta consulta sólo cuatro destinos por revisión aunque existan miles de identidades ajenas', async () => {
+  const directory = { by_uid: Object.fromEntries(Array.from({ length: 4000 }, (_, n) => ['uid_' + n, { name: 'Ajeno' }])) };
+  const h = harness({ directory }); await h.check(); assert.equal(h.reads.length, 4); assertBoundedReads(h);
+  h.advance(); await h.save(); assert.equal(h.reads.length, 8); assert.equal(h.commits.length, 1); assertBoundedReads(h);
+  assert.equal(Object.keys(h.store.notice_directory.by_uid).length, 4001);
+});
+
+test('timeout de revisión libera botones y no permite guardar', async () => {
+  const h = harness({ hooks: { onGet: () => new Promise(() => {}) } });
+  h.window.setTimeout = callback => { queueMicrotask(callback); return 123; }; h.window.clearTimeout = () => {};
+  await h.check(); assert.equal(h.api.state().busy, false); assertUnchecked(h); assertNoWrites(h); assert.match(h.status(), /20 segundos|No se confirmó/);
+});
+
+test('timeout de escritura no anuncia éxito ni reintenta automáticamente', async () => {
+  const h = harness({ hooks: { beforeUpdate: () => new Promise(() => {}) } }); await h.check(); h.advance();
+  h.window.setTimeout = callback => { queueMicrotask(callback); return 123; }; h.window.clearTimeout = () => {};
+  await h.save(); assert.equal(h.api.state().busy, false); assertUnchecked(h); assert.equal(h.commits.length, 0);
+  assert.match(h.status(), /puede terminar después|reintentar/i); assert.doesNotMatch(h.status(), /Alta creada/);
+});
+
+module.exports = { harness, input };

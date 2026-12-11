@@ -584,10 +584,10 @@
   <section id="supportProfileSection" style="display:none;padding:24px 32px">
     <div class="filter-card" style="max-width:920px;margin:0 auto">
       <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap">
-        <div><h2 style="margin-bottom:6px">Alta de perfil de usuario</h2><p style="color:#475569;line-height:1.6;margin:0;max-width:650px">Primero crea la cuenta en Firebase Authentication. Después copia aquí el UID y correo de esa misma cuenta. Este formulario sólo crea su perfil en Realtime Database; no crea cuentas ni pide contraseñas.</p></div>
+        <div><h2 style="margin-bottom:6px">Alta de perfil de usuario</h2><p style="color:#475569;line-height:1.6;margin:0;max-width:650px">Primero crea la cuenta en Firebase Authentication. Después copia aquí el UID y correo de esa misma cuenta. Al guardar se crean juntos el perfil y su registro en el directorio de avisos. No crea cuentas ni pide contraseñas.</p></div>
         <button type="button" class="btn-export" style="background:#64748B" onclick="window.showPanelHome()">← Volver</button>
       </div>
-      <div style="margin-top:16px;padding:12px 14px;border:1px solid #FCD34D;border-radius:10px;background:#FFFBEB;color:#78350F;font-size:13px;line-height:1.6">No modifica perfiles existentes, actividades, evidencias, métricas, tokens ni consentimientos. El panel no puede verificar otra cuenta de Authentication: confirma manualmente que UID y correo pertenecen a la misma cuenta.</div>
+      <div style="margin-top:16px;padding:12px 14px;border:1px solid #FCD34D;border-radius:10px;background:#FFFBEB;color:#78350F;font-size:13px;line-height:1.6">La revisión bloquea UID, correo o entradas de directorio ya registrados. No reconstruye el directorio completo ni modifica actividades, evidencias, métricas, tokens o consentimientos. El panel no puede verificar otra cuenta de Authentication: confirma manualmente que UID y correo pertenecen a la misma cuenta.</div>
       <form id="supportProfileForm" style="margin-top:18px" onsubmit="event.preventDefault();window.checkSupportProfile()" oninput="window.resetSupportProfileCheck()" autocomplete="off">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
           <div class="filter-group"><label for="supportProfileUid">UID de Authentication *</label><input id="supportProfileUid" required maxlength="128" spellcheck="false" autocapitalize="none" placeholder="Pega el UID exacto; conserva mayúsculas" /></div>
@@ -1650,6 +1650,51 @@
     return JSON.stringify([profile.uid, profile.correo, profile.nombre_completo, profile.apellido_paterno, profile.rol, profile.plaza]);
   }
 
+  function supportProfileNoticePlan(profile) {
+    const report = buildSupportNoticeDirectory([{ uid: profile.uid, profile }]);
+    if (!report.projection) throw new Error(report.conflicts.join('; ') || 'No se pudo preparar la identidad del directorio de avisos.');
+    const projection = report.projection;
+    const emailKey = Object.keys(projection.by_email)[0];
+    const directory = projection.by_uid[profile.uid];
+    if (!emailKey || !directory) throw new Error('El perfil no tiene una identidad válida para el directorio de avisos.');
+    const changes = {
+      [`notice_directory/by_uid/${profile.uid}`]: directory,
+      [`notice_directory/by_email/${emailKey}`]: profile.uid,
+    };
+    if (profile.rol === 'GERENTE') {
+      changes[`notice_directory/manager_coverage/${profile.uid}`] = projection.manager_coverage[profile.uid];
+      for (const plaza of directory.managedPlazas) changes[`notice_directory/managers_by_plaza/${plaza}`] = profile.uid;
+    }
+    return { directory, emailKey, changes };
+  }
+
+  async function supportProfileAvailability(profile) {
+    const plan = supportProfileNoticePlan(profile);
+    const paths = Object.keys(plan.changes);
+    const [existing, emailMatches, ...directoryEntries] = await Promise.all([
+      get(ref(database, `users/${profile.uid}`)),
+      get(query(ref(database, 'users'), orderByChild('correo'), equalTo(profile.correo), limitToLast(2))),
+      ...paths.map(path => get(ref(database, path))),
+    ]);
+    if (existing.exists()) throw new Error('Ese UID ya contiene datos en users. No se sobrescribirá ni completará automáticamente; revisa el perfil existente.');
+    if (emailMatches.exists()) throw new Error('Ese correo ya está asociado a un perfil. No se creará un duplicado.');
+    for (let i = 0; i < paths.length; i++) {
+      if (!directoryEntries[i].exists()) continue;
+      if (paths[i].startsWith('notice_directory/managers_by_plaza/')) throw new Error(`Ya existe una gerencia registrada para ${paths[i].split('/').at(-1)}. No se reemplazará su cobertura.`);
+      throw new Error('El UID o el correo ya tiene una entrada en el directorio de avisos. No se sobrescribirá; revisa esa identidad antes de crear el alta.');
+    }
+    return plan;
+  }
+
+  async function supportProfileWait(promise) {
+    let timer;
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('No se confirmó la operación en 20 segundos. Si estabas guardando, puede terminar después; revisa el UID y el directorio antes de reintentar.')), 20000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
   function supportProfileInput() {
     return normalizedSupportProfile({
       uid: document.getElementById('supportProfileUid').value,
@@ -1704,19 +1749,14 @@
       const profile = supportProfileInput();
       if (!document.getElementById('supportProfileAuthConfirmed').checked) throw new Error('Confirma primero que UID y correo pertenecen a la misma cuenta de Authentication.');
       supportProfileSetBusy(true);
-      supportProfileMessage('Revisando únicamente el UID y el correo indicados…');
-      const [existing, emailMatches] = await Promise.all([
-        get(ref(database, `users/${profile.uid}`)),
-        get(query(ref(database, 'users'), orderByChild('correo'), equalTo(profile.correo), limitToLast(2))),
-      ]);
+      supportProfileMessage('Revisando únicamente el UID, el correo y las entradas correspondientes del directorio…');
+      const plan = await supportProfileWait(supportProfileAvailability(profile));
       if (!privacyIsSupport() || auth.currentUser?.uid !== operatorUid) throw new Error('La sesión cambió. Inicia sesión como Soporte y revisa de nuevo.');
-      if (existing.exists()) throw new Error('Ese UID ya contiene datos en users. No se sobrescribirá ni completará automáticamente; revisa el perfil existente.');
-      if (emailMatches.exists()) throw new Error('Ese correo ya está asociado a un perfil. No se creará un duplicado.');
       if (supportProfileFingerprint(supportProfileInput()) !== supportProfileFingerprint(profile) || !document.getElementById('supportProfileAuthConfirmed').checked) throw new Error('Los datos cambiaron durante la consulta. Pulsa Revisar datos nuevamente.');
       _supportProfileChecked = { profile, fingerprint: supportProfileFingerprint(profile), operatorUid };
-      const rows = [['UID', profile.uid], ['Correo', profile.correo], ['Nombre completo', profile.nombre_completo], ['Apellido paterno', profile.apellido_paterno], ['Rol', profile.rol], ['Plaza', profile.plaza]];
-      document.getElementById('supportProfilePreview').innerHTML = '<div style="padding:14px;border:1px solid #A7D8C0;border-radius:10px;background:#EFFAF4"><strong>Perfil nuevo que se guardará</strong><dl style="margin-bottom:0">' + rows.map(([label, value]) => `<dt style="font-size:12px;color:#475569;margin-top:8px">${privacyEscape(label)}</dt><dd style="margin:2px 0 0;overflow-wrap:anywhere">${privacyEscape(value)}</dd>`).join('') + '</dl></div>';
-      supportProfileMessage('UID libre y sin coincidencias de correo en Realtime Database. Esto no verifica Authentication. Revisa el resumen antes de guardar.');
+      const rows = [['UID', profile.uid], ['Correo', profile.correo], ['Nombre completo', profile.nombre_completo], ['Apellido paterno', profile.apellido_paterno], ['Rol', profile.rol], ['Plaza', profile.plaza], ...(profile.rol === 'GERENTE' ? [['Cobertura de Gerencia', plan.directory.managedPlazas.join(', ')]] : [])];
+      document.getElementById('supportProfilePreview').innerHTML = '<div style="padding:14px;border:1px solid #A7D8C0;border-radius:10px;background:#EFFAF4"><strong>Perfil y directorio que se guardarán juntos</strong><dl style="margin-bottom:0">' + rows.map(([label, value]) => `<dt style="font-size:12px;color:#475569;margin-top:8px">${privacyEscape(label)}</dt><dd style="margin:2px 0 0;overflow-wrap:anywhere">${privacyEscape(value)}</dd>`).join('') + '</dl><p style="font-size:12px;margin-bottom:0">Se registrarán users, la identidad por UID y su vínculo por correo. No se reconstruirá el directorio completo.</p></div>';
+      supportProfileMessage('UID, correo y entradas del directorio disponibles. Authentication se confirma manualmente. Revisa el resumen antes de guardar.');
     } catch (error) {
       _supportProfileChecked = null;
       supportProfileMessage(error?.message || 'No se pudieron revisar los datos.', true);
@@ -1734,21 +1774,20 @@
       if (Date.now() - _supportProfileLastAttemptAt < 1500) throw new Error('Espera un momento antes de reintentar el guardado.');
       _supportProfileLastAttemptAt = Date.now();
       supportProfileSetBusy(true);
-      supportProfileMessage('Guardando únicamente el perfil nuevo…');
-      const matches = await get(query(ref(database, 'users'), orderByChild('correo'), equalTo(profile.correo), limitToLast(2)));
+      supportProfileMessage('Revisando disponibilidad antes de guardar el perfil y su directorio…');
+      const plan = await supportProfileWait(supportProfileAvailability(profile));
       if (!privacyIsSupport() || auth.currentUser?.uid !== operatorUid) throw new Error('La sesión cambió. No se guardó el perfil.');
-      if (matches.exists()) throw new Error('Ese correo ya tiene un perfil. No se creará otro.');
       if (supportProfileFingerprint(supportProfileInput()) !== supportProfileFingerprint(profile) || !document.getElementById('supportProfileAuthConfirmed').checked) throw new Error('Los datos cambiaron. Pulsa Revisar datos nuevamente.');
-      const payload = { ...profile, creado_en: serverTimestamp() };
-      const result = await runTransaction(ref(database, `users/${profile.uid}`), current => {
-        if (!privacyIsSupport() || auth.currentUser?.uid !== operatorUid || current !== null) return;
-        return payload;
-      }, { applyLocally: false });
-      if (!result.committed) throw new Error('El UID ya contiene datos o cambió la sesión. No se sobrescribió nada.');
+      const changes = { [`users/${profile.uid}`]: { ...profile, creado_en: serverTimestamp() }, ...plan.changes };
+      // Un único update multipath: si las reglas rechazan cualquier rama,
+      // Firebase no guarda ni el perfil ni una identidad parcial del directorio.
+      supportProfileMessage('Guardando el perfil y su directorio en una sola operación…');
+      await supportProfileWait(update(ref(database), changes));
+      if (!privacyIsSupport() || auth.currentUser?.uid !== operatorUid) return;
       _supportProfileChecked = null;
       document.getElementById('supportProfileForm').reset();
       document.getElementById('supportProfilePreview').innerHTML = '';
-      supportProfileMessage(`Perfil creado en users/${profile.uid}. Authentication no fue modificado; no se enviaron correos ni notificaciones.`);
+      supportProfileMessage(`Alta creada en users/${profile.uid} y registrada en el directorio de avisos por UID y correo${profile.rol === 'GERENTE' ? ', incluida su cobertura de Gerencia' : ''}. Authentication no fue modificado; no se enviaron correos ni notificaciones.`);
     } catch (error) {
       _supportProfileChecked = null;
       supportProfileMessage(error?.message || 'No se pudo crear el perfil. Revisa las reglas y los permisos de Soporte.', true);
